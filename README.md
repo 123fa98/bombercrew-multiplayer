@@ -1,8 +1,39 @@
-# Bomber Crew 联机 Mod v0.9.0（双实例 · 独立视角 · 全程联机）
+# Bomber Crew 联机 Mod v0.9.1（双实例 · 独立视角 · 全程联机）
 
 给单机的《Bomber Crew》加真正的联机：**两个人各跑一个游戏窗口，各有自己的视角、自己的鼠标、自己的选中组员，同时操作，操作实时同步。**
 
-不是"共用一块画面"，也不是"轮流点"——两边看到的是同一个战场，各自看自己想看的地方。
+不是"共用一块画面"，也不是"轮流点"——两边看到的是同一个战场，各自看想看的地方。
+
+---
+
+## v0.9.1：支援技能（以前只同步"按了哪个键"，没同步"技能在跑"）
+
+游戏里 18 个支援技能是同一个对象：`SkillRefreshTimer.SkillTimer`（持续时间 / 冷却 / 是否激活）。
+旧版只重放调用，而这些调用全在守卫后面（`CanStart()`、`GetCurrentCrewman()`、`IsUnlocked()`），
+对方的座位一旦空着或还在冷却，重放就静默失败 —— 发起方 buff 真的在跑，对端什么都没发生。
+更关键的是**增益本身直接读计时器**（炮手瞄准读 `m_focusTimer.IsActive()`、增压读 `m_leanBoostTimer`），
+所以两边命中率、推力、弹种全不一致。
+
+新增 `Sync/AbilitySync.cs`（`KIND_ABILITY` 48），改为同步计时器本身：
+
+| 报文 | 语义 |
+|---|---|
+| `OP_START` | 带 useTime / rechargeTime，对端直接 `Start()`，绕过冷却/座舱/解锁三种守卫 |
+| `OP_CANCEL` | `FinishEarly()`（断电、提前收招） |
+| `OP_STATE` | 房主 2 Hz 下发剩余秒数，客机差值 >0.5 s 才写 |
+
+身份 = `(owner, slot)`：owner 0 是 `BomberState`，1..n 是机体根下按相对路径排序的站台，
+slot 是该 owner 的 `SkillTimer` 字段按名字排序后的序号 —— 两边同构建即一致，不写死表。
+
+两个细节：
+
+- **双保险捕获**：既挂 `Start` / `FinishEarly` 补丁，也做 `inactive → active` 跃迁检测。
+  Mono 会把 4 行赋值的小方法内联掉，补丁可能永不触发，跃迁检测兜住。
+- **副作用只执行一次**："请求喷火支援"会 `Instantiate` 三架飞机，计时器造不出飞机；
+  这类槽位在 `OP_START` 时补跑 `DoSpitfiresNoTimer()`（同样绕过守卫），
+  并用 1.5 s 标记避免与重放指令重复生成。
+
+完整机制对照表见 [`docs/SYNC-MODEL.md`](docs/SYNC-MODEL.md)。
 
 ---
 

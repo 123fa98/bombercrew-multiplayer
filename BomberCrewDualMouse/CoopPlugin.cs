@@ -22,7 +22,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "0.9.0";
+        public const string PluginVersion = "0.9.1";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -146,6 +146,10 @@ namespace Coop
                 // lookup is ambiguous, so ask for the exact signature.
                 VerifyPatch(typeof(BomberNavigation), "SetNavigationPoint",
                     typeof(BomberNavigation.NavigationPoint));
+                // v0.9.1 ability timers
+                VerifyPatch(typeof(SkillRefreshTimer.SkillTimer), "Start",
+                    typeof(float), typeof(float));
+                VerifyPatch(typeof(SkillRefreshTimer.SkillTimer), "FinishEarly");
             }
             catch (Exception e)
             {
@@ -236,6 +240,9 @@ namespace Coop
 
                 // Both sides: aircraft integrity, bomb racks, turret stations.
                 UnitSync.Tick(Time.deltaTime);
+
+                // Both sides: support ability timers (cooldown / active buff).
+                AbilitySync.Tick(Time.deltaTime);
 
                 // ESC must keep working while the co-op session is up.
                 HandlePauseKey();
@@ -649,6 +656,8 @@ namespace Coop
                         + " · 标记 收到 " + CombatSync.TagIn + " · 航向 收到 " + CombatSync.NavIn, _dim);
                     GUILayout.Label("机体 受伤 发出 " + UnitSync.HullOut + " · 弹仓 收到 " + UnitSync.BombIn
                         + " · 炮塔 收到 " + UnitSync.GunIn, _dim);
+                    GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
+                        + " · 对账 " + AbilitySync.StatesIn, _dim);
                 }
                 else
                 {
@@ -659,6 +668,8 @@ namespace Coop
                         + " · 标记 发出 " + CombatSync.TagOut + " · 目标 " + CombatSync.ObjIn, _dim);
                     GUILayout.Label("机体 受伤 应用 " + UnitSync.HullIn + " · 弹仓 应用 " + UnitSync.BombIn
                         + " · 炮塔 应用 " + UnitSync.GunIn, _dim);
+                    GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
+                        + " · 对账 " + AbilitySync.StatesIn, _dim);
                 }
             }
 

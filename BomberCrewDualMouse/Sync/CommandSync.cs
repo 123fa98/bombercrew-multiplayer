@@ -282,6 +282,11 @@ namespace Coop
                 {
                     UnitSync.Apply(payload);
                 }
+                // Support ability timers (cooldown / active buff / cancel).
+                else if (AbilitySync.IsKind(kind))
+                {
+                    AbilitySync.Apply(payload);
+                }
                 // Airbase config edits (KIND_UPGRADE ... KIND_INTEL).
                 else if (kind >= ConfigSync.KIND_UPGRADE && kind <= ConfigSync.KIND_INTEL)
                 {
