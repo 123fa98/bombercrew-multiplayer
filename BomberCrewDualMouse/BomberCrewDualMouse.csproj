@@ -10,7 +10,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>none</DebugType>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,6 +30,7 @@
     <Compile Include="Sync\ActionSync.cs" />
     <Compile Include="Sync\StateSync.cs" />
     <Compile Include="Sync\CombatSync.cs" />
+    <Compile Include="Sync\UnitSync.cs" />
     <Compile Include="Sync\SessionSync.cs" />
     <Compile Include="Sync\SessionHooks.cs" />
     <Compile Include="Sync\ConfigSync.cs" />

@@ -277,6 +277,11 @@ namespace Coop
                 {
                     CombatSync.Apply(payload);
                 }
+                // Aircraft integrity / bomb racks / turret stations.
+                else if (UnitSync.IsKind(kind))
+                {
+                    UnitSync.Apply(payload);
+                }
                 // Airbase config edits (KIND_UPGRADE ... KIND_INTEL).
                 else if (kind >= ConfigSync.KIND_UPGRADE && kind <= ConfigSync.KIND_INTEL)
                 {

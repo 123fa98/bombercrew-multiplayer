@@ -35,6 +35,68 @@ namespace Coop
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Path of <paramref name="t"/> relative to <paramref name="root"/>, e.g.
+        /// "Structure|3/WingR|10/Engine03|4". Stable for prefab instances: both
+        /// instances build the same hierarchy from the same prefab, while the
+        /// absolute path would contain the "(Clone)" instance index and float away
+        /// with the floating origin.
+        /// </summary>
+        public static string Rel(Transform root, Transform t)
+        {
+            if (root == null || t == null) return string.Empty;
+
+            var chain = new List<Transform>();
+            Transform cur = t;
+            while (cur != null && cur != root)
+            {
+                chain.Add(cur);
+                cur = cur.parent;
+            }
+            if (cur != root) return string.Empty;      // not under root
+
+            var sb = new StringBuilder();
+            for (int i = chain.Count - 1; i >= 0; i--)
+            {
+                if (sb.Length > 0) sb.Append('/');
+                sb.Append(chain[i].name);
+                sb.Append('|');
+                sb.Append(chain[i].GetSiblingIndex());
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Inverse of <see cref="Rel"/>.</summary>
+        public static Transform ResolveRel(Transform root, string rel)
+        {
+            if (root == null) return null;
+            if (string.IsNullOrEmpty(rel)) return root;
+
+            string[] parts = rel.Split('/');
+            Transform cur = root;
+            for (int p = 0; p < parts.Length; p++)
+            {
+                string name;
+                int index;
+                SplitSegment(parts[p], out name, out index);
+
+                Transform next = null;
+                if (index >= 0 && index < cur.childCount && cur.GetChild(index).name == name)
+                    next = cur.GetChild(index);
+
+                if (next == null)
+                {
+                    for (int c = 0; c < cur.childCount; c++)
+                    {
+                        if (cur.GetChild(c).name == name) { next = cur.GetChild(c); break; }
+                    }
+                }
+                if (next == null) return null;
+                cur = next;
+            }
+            return cur;
+        }
+
         public static Transform Resolve(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;

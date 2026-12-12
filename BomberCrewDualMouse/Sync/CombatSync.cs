@@ -132,6 +132,7 @@ namespace Coop
             _fighterByKey.Clear();
             _dmgTargets.Clear();
             _dmgFighters.Clear();
+            UnitSync.ResetCache();
         }
 
         private static bool IsHost()
@@ -384,23 +385,88 @@ namespace Coop
             if (_suppress || ActionSync.Applying || item == null) return;
             if (item.IsFullyTagged() == complete) return;      // nothing changed
 
-            Damageable owner = null;
-            try { owner = item.GetComponentInParent<MissionTarget>(); } catch { }
-            if (owner == null)
-            {
-                try { owner = item.GetComponentInParent<MissionTargetDam>(); } catch { }
-            }
-            if (owner == null) return;                          // only objective targets
-
             CoopPlugin plugin = Plugin();
             if (plugin == null) return;
 
+            // v0.9: identify the taggable item itself instead of its MissionTarget
+            // parent. Radar also locks fighters, navigation points, photo sites and
+            // the airbase - none of which hang off a MissionTarget, so the old
+            // owner lookup dropped every one of those locks on the floor.
             var w = new PayloadWriter();
             w.Byte(KIND_TAG);
-            w.UInt(IdOf(owner));
             w.Byte(complete ? (byte)1 : (byte)0);
+
+            FighterPlane fp = null;
+            try { fp = item.GetComponentInParent<FighterPlane>(); } catch { }
+
+            if (fp != null)
+            {
+                // Fighters are spawned at runtime: their hierarchy path is not
+                // comparable, the wing/index key is.
+                ushort key = StateSync.FighterKey(fp);
+                if (key == 0xFFFF) return;
+                w.Byte(1);
+                w.UShort(key);
+            }
+            else
+            {
+                w.Byte(0);
+                w.Str(ItemPath.Of(item.transform));
+            }
+
             plugin.SendCommand(w.ToArray());
             TagOut++;
+        }
+
+        /// <summary>Serialise a whole navigation point (flags + optional chain).</summary>
+        private static void WriteNavPoint(PayloadWriter w, BomberNavigation.NavigationPoint p, int depth)
+        {
+            byte flags = 0;
+            if (p.m_hasDirection) flags |= 1;
+            if (p.m_switchToLandingState) flags |= 2;
+            if (p.m_goToNextPreLanding) flags |= 4;
+            if (p.m_isUserPlaced) flags |= 8;
+            if (p.m_holdSteady) flags |= 16;
+            if (p.m_forceNormalLowAltitude) flags |= 32;
+            if (p.m_forceUltraLowAltitude) flags |= 64;
+            if (p.m_next != null && depth < 3) flags |= 128;
+
+            w.Byte(flags);
+            w.Double(p.m_position.x); w.Double(p.m_position.y); w.Double(p.m_position.z);
+            w.Byte((byte)p.m_navPointType);
+            w.Float(p.m_direction.x); w.Float(p.m_direction.y); w.Float(p.m_direction.z);
+            w.Int(p.m_nextPreLanding);
+            w.Str(p.m_associatedObject != null ? ItemPath.Of(p.m_associatedObject.transform) : "");
+
+            if ((flags & 128) != 0) WriteNavPoint(w, p.m_next, depth + 1);
+        }
+
+        private static BomberNavigation.NavigationPoint ReadNavPoint(PayloadReader r, int depth)
+        {
+            byte flags = r.Byte();
+            var p = new BomberNavigation.NavigationPoint();
+            p.m_position = new Vector3d(r.Double(), r.Double(), r.Double());
+            p.m_navPointType = (BomberNavigation.NavigationPointType)r.Byte();
+            p.m_direction = new Vector3(r.Float(), r.Float(), r.Float());
+            p.m_nextPreLanding = r.Int();
+
+            p.m_hasDirection = (flags & 1) != 0;
+            p.m_switchToLandingState = (flags & 2) != 0;
+            p.m_goToNextPreLanding = (flags & 4) != 0;
+            p.m_isUserPlaced = (flags & 8) != 0;
+            p.m_holdSteady = (flags & 16) != 0;
+            p.m_forceNormalLowAltitude = (flags & 32) != 0;
+            p.m_forceUltraLowAltitude = (flags & 64) != 0;
+
+            string assocPath = r.Str();
+            if (!string.IsNullOrEmpty(assocPath))
+            {
+                Transform tr = ItemPath.Resolve(assocPath);
+                if (tr != null) p.m_associatedObject = tr.gameObject;
+            }
+
+            if ((flags & 128) != 0 && depth < 3) p.m_next = ReadNavPoint(r, depth + 1);
+            return p;
         }
 
         /// <summary>A confirmed course point (navigator / tagged target).</summary>
@@ -412,11 +478,7 @@ namespace Coop
 
             var w = new PayloadWriter();
             w.Byte(KIND_NAV);
-            w.Double(p.m_position.x); w.Double(p.m_position.y); w.Double(p.m_position.z);
-            w.Byte((byte)p.m_navPointType);
-            w.Byte(p.m_hasDirection ? (byte)1 : (byte)0);
-            w.Float(p.m_direction.x); w.Float(p.m_direction.y); w.Float(p.m_direction.z);
-            w.Str(p.m_associatedObject != null ? ItemPath.Of(p.m_associatedObject.transform) : "");
+            WriteNavPoint(w, p, 0);
             plugin.SendCommand(w.ToArray());
             NavOut++;
         }
@@ -681,13 +743,29 @@ namespace Coop
 
         private static void ApplyTag(PayloadReader r)
         {
-            uint id = r.UInt();
             bool tagged = r.Byte() != 0;
+            byte scope = r.Byte();
 
-            Damageable d = ResolveTarget(id);
-            if (d == null) return;
+            TaggableItem tag = null;
 
-            TaggableItem tag = TagOf(d);
+            if (scope == 1)
+            {
+                ushort key = r.UShort();
+                FighterPlane fp = ResolveFighter(key);
+                if (fp != null) tag = fp.GetComponentInChildren<TaggableItem>();
+            }
+            else
+            {
+                string path = r.Str();
+                Transform tr = ItemPath.Resolve(path);
+                if (tr != null)
+                {
+                    tag = tr.GetComponent<TaggableItem>();
+                    if (tag == null) tag = tr.GetComponentInChildren<TaggableItem>();
+                    if (tag == null) tag = tr.GetComponentInParent<TaggableItem>();
+                }
+            }
+
             if (tag == null) return;
 
             try
@@ -700,41 +778,19 @@ namespace Coop
 
         private static void ApplyNav(PayloadReader r)
         {
-            Vector3d pos = new Vector3d(r.Double(), r.Double(), r.Double());
-            byte type = r.Byte();
-            bool hasDirection = r.Byte() != 0;
-            Vector3 direction = new Vector3(r.Float(), r.Float(), r.Float());
-            string assocPath = r.Str();
-
-            GameObject assoc = null;
-            if (!string.IsNullOrEmpty(assocPath))
-            {
-                Transform tr = ItemPath.Resolve(assocPath);
-                if (tr != null) assoc = tr.gameObject;
-            }
+            BomberNavigation.NavigationPoint point = ReadNavPoint(r, 0);
+            if (point == null) return;
 
             BomberNavigation nav = GetNav();
             if (nav == null) return;
 
             try
             {
-                nav.SetNavigationPoint(pos, (BomberNavigation.NavigationPointType)type, assoc);
-
-                if (hasDirection)
-                {
-                    if (!_navFieldResolved)
-                    {
-                        _navFieldResolved = true;
-                        try { _navPointField = AccessTools.Field(typeof(BomberNavigation), "m_navigationPoint"); } catch { }
-                    }
-                    object np = _navPointField != null ? _navPointField.GetValue(nav) : null;
-                    var point = np as BomberNavigation.NavigationPoint;
-                    if (point != null)
-                    {
-                        point.m_hasDirection = true;
-                        point.m_direction = direction;
-                    }
-                }
+                // The 1-arg overload assigns the object as-is, which keeps the
+                // landing chain, hold-steady and altitude flags intact. Rebuilding
+                // the point through the 3-arg overload used to lose all of them,
+                // so the two aircraft followed subtly different courses.
+                nav.SetNavigationPoint(point);
                 NavIn++;
             }
             catch { }

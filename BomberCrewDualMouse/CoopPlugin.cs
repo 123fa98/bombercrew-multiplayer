@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -21,7 +22,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "0.8.0";
+        public const string PluginVersion = "0.9.0";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -124,6 +125,12 @@ namespace Coop
             // immediately whether the capture hook was installed at all.
             try
             {
+                // The bomber's own parts (fuselage / engines / crewman) all override
+                // DamageGetPassthrough separately; there is no common virtual entry
+                // point to hang an attribute patch on, so install them by reflection.
+                int hull = UnitSync.InstallHullPatches(harmony);
+                Log.LogInfo("Hull damage hooks installed on " + hull + " bomber part types.");
+
                 int patched = 0;
                 foreach (var m in harmony.GetPatchedMethods()) patched++;
                 Log.LogInfo("Harmony patched " + patched + " game methods.");
@@ -135,7 +142,10 @@ namespace Coop
                 VerifyPatch(typeof(MissionTarget), "DamageGetPassthrough");
                 VerifyPatch(typeof(FighterPlane), "Damage");
                 VerifyPatch(typeof(TaggableItem), "SetTagComplete");
-                VerifyPatch(typeof(BomberNavigation), "SetNavigationPoint");
+                // BomberNavigation has two SetNavigationPoint overloads: name-only
+                // lookup is ambiguous, so ask for the exact signature.
+                VerifyPatch(typeof(BomberNavigation), "SetNavigationPoint",
+                    typeof(BomberNavigation.NavigationPoint));
             }
             catch (Exception e)
             {
@@ -159,11 +169,11 @@ namespace Coop
         }
 
         /// <summary>Log whether one specific game method really carries a patch.</summary>
-        private static void VerifyPatch(Type type, string method)
+        private static void VerifyPatch(Type type, string method, params Type[] args)
         {
             try
             {
-                var mi = AccessTools.Method(type, method);
+                MethodInfo mi = AccessTools.Method(type, method, args);
                 if (mi == null)
                 {
                     Log.LogWarning("Patch check: " + type.Name + "." + method + " not found!");
@@ -224,6 +234,12 @@ namespace Coop
                 // target health / tags and the objective checklist.
                 CombatSync.Tick(Time.deltaTime);
 
+                // Both sides: aircraft integrity, bomb racks, turret stations.
+                UnitSync.Tick(Time.deltaTime);
+
+                // ESC must keep working while the co-op session is up.
+                HandlePauseKey();
+
                 // Host: replay guest commands, publish world state.
                 if (_host != null && _host.Listening)
                 {
@@ -277,7 +293,12 @@ namespace Coop
                     if (session != null) SessionSync.Apply(session);
 
                     byte[] state = _guest.TakeLatestState();
-                    if (state != null) StateSync.Apply(state);
+                    if (state != null)
+                    {
+                        StateSync.Apply(state);
+                        // Guest only trusts the host's aircraft while packets flow.
+                        UnitSync.NoteHostPacket();
+                    }
                 }
 
                 if (_guest != null && !_guest.Connected && !_guest.Connecting && !string.IsNullOrEmpty(_guest.LastError))
@@ -291,7 +312,83 @@ namespace Coop
             }
         }
 
-        /// <summary>Debug-only helpers driven by environment variables (BCDM_DUMP / BCDM_TEST_CMD).</summary>
+        // ------------------------------------------------------------------
+        // pause
+        //
+        // The game routes ESC through MainActionButtonMonitor, which walks its
+        // listener list backwards and stops at the first listener returning true.
+        // Station panels and popups register listeners; a replayed remote click can
+        // leave one registered that never gets removed, and then ContextControl's
+        // pause listener (registered early) is never reached: ESC looks dead.
+        //
+        // So: give the native path a quarter of a second, then repair it ourselves.
+        // ------------------------------------------------------------------
+        private float _escTimer;
+
+        private void HandlePauseKey()
+        {
+            if (!IsOnline)
+            {
+                _escTimer = 0f;
+                return;
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape)) _escTimer = 0.25f;
+            if (_escTimer <= 0f) return;
+
+            _escTimer -= Time.unscaledDeltaTime;
+            if (_escTimer > 0f) return;
+
+            bool paused = false, popup = false;
+            try { paused = Singleton<GameFlow>.Instance.IsPaused(); } catch { }
+            try { popup = Singleton<UIPopupManager>.Instance.IsCurrentlyShowingPopup; } catch { }
+            if (paused || popup) return;                 // the game handled it
+
+            int lockCount = -1;
+            try
+            {
+                var cc = Singleton<ContextControl>.Instance;
+                var f = AccessTools.Field(typeof(ContextControl), "m_inputLockedCounter");
+                if (cc != null && f != null)
+                {
+                    lockCount = (int)f.GetValue(cc);
+                    if (lockCount != 0) f.SetValue(cc, 0);      // stuck input lock
+                }
+            }
+            catch { }
+
+            try
+            {
+                var cc = Singleton<ContextControl>.Instance;
+                if (cc != null) cc.TryPause();
+            }
+            catch { }
+
+            try
+            {
+                paused = Singleton<GameFlow>.Instance.IsPaused();
+                popup = Singleton<UIPopupManager>.Instance.IsCurrentlyShowingPopup;
+                if (!paused && !popup)
+                {
+                    Singleton<GameFlow>.Instance.SetPaused(true);
+                    GameObject prefab = Singleton<GameFlow>.Instance.GetPauseMenuPrefab();
+                    if (prefab != null) Singleton<UIPopupManager>.Instance.DisplayPopup(prefab);
+                    Log.LogInfo("Pause forced (native ESC path was blocked, inputLock=" + lockCount + ").");
+                }
+                else
+                {
+                    Log.LogInfo("Pause repaired via TryPause (inputLock was " + lockCount + ").");
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("Pause fallback failed: " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Diagnostic-only helpers driven by environment variables (BCDM_DUMP / BCDM_TEST_CMD).
+        /// </summary>
         private void RunDiagnostics()
         {
             string scene = "";
@@ -550,6 +647,8 @@ namespace Coop
                         + " · 点击 发出 " + CommandSync.Sent, _dim);
                     GUILayout.Label("战斗 伤害 收到 " + CombatSync.DmgIn + " · 结算 应用 " + CombatSync.WorldIn
                         + " · 标记 收到 " + CombatSync.TagIn + " · 航向 收到 " + CombatSync.NavIn, _dim);
+                    GUILayout.Label("机体 受伤 发出 " + UnitSync.HullOut + " · 弹仓 收到 " + UnitSync.BombIn
+                        + " · 炮塔 收到 " + UnitSync.GunIn, _dim);
                 }
                 else
                 {
@@ -558,6 +657,8 @@ namespace Coop
                         + " / 收到 " + ActionSync.Applied, _dim);
                     GUILayout.Label("战斗 伤害 发出 " + CombatSync.DmgOut + " · 血量 应用 " + CombatSync.WorldIn
                         + " · 标记 发出 " + CombatSync.TagOut + " · 目标 " + CombatSync.ObjIn, _dim);
+                    GUILayout.Label("机体 受伤 应用 " + UnitSync.HullIn + " · 弹仓 应用 " + UnitSync.BombIn
+                        + " · 炮塔 应用 " + UnitSync.GunIn, _dim);
                 }
             }
 
