@@ -1,0 +1,676 @@
+{
+ "targets": [
+  {
+   "file": "Patches.cs",
+   "line": 13,
+   "cls": "UISelector",
+   "method": "GetScreenPosition",
+   "sig": [],
+   "patchClass": "UISelector_GetScreenPosition_Patch",
+   "prefix": "ref Vector2 __result"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 669,
+   "cls": "BomberState",
+   "method": "SetAltitudeTarget",
+   "sig": [],
+   "patchClass": "P_SetAltitudeTarget",
+   "prefix": "int targetIndex"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 679,
+   "cls": "LandingGear",
+   "method": "Lower",
+   "sig": [],
+   "patchClass": "P_LandingGear_Lower",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 685,
+   "cls": "LandingGear",
+   "method": "Raise",
+   "sig": [],
+   "patchClass": "P_LandingGear_Raise",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 691,
+   "cls": "BombBayDoors",
+   "method": "Open",
+   "sig": [],
+   "patchClass": "P_BombBayDoors_Open",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 697,
+   "cls": "BombBayDoors",
+   "method": "Close",
+   "sig": [],
+   "patchClass": "P_BombBayDoors_Close",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 703,
+   "cls": "StationFlightEngineer",
+   "method": "SetFuelMixRich",
+   "sig": [],
+   "patchClass": "P_FuelMixRich",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 709,
+   "cls": "StationFlightEngineer",
+   "method": "SetFuelMixCorrect",
+   "sig": [],
+   "patchClass": "P_FuelMixCorrect",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 715,
+   "cls": "BomberState",
+   "method": "SetBailOutOrderActive",
+   "sig": [],
+   "patchClass": "P_BailOutOrder",
+   "prefix": "bool active"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 721,
+   "cls": "BomberState",
+   "method": "TakeOff",
+   "sig": [],
+   "patchClass": "P_TakeOff",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 727,
+   "cls": "BombLoad",
+   "method": "DropBombs",
+   "sig": [],
+   "patchClass": "P_DropBombs",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 733,
+   "cls": "BombLoad",
+   "method": "ToggleArm",
+   "sig": [],
+   "patchClass": "P_ToggleArm",
+   "prefix": "int index"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 739,
+   "cls": "EngineExtinguisher",
+   "method": "SetEnabled",
+   "sig": [],
+   "patchClass": "P_Extinguisher",
+   "prefix": "EngineExtinguisher __instance, bool enabled"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 762,
+   "cls": "StationFlightEngineer",
+   "method": "DoRichBoost",
+   "sig": [],
+   "patchClass": "P_RichBoost",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 768,
+   "cls": "StationFlightEngineer",
+   "method": "DoLeanBoost",
+   "sig": [],
+   "patchClass": "P_LeanBoost",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 774,
+   "cls": "BomberState",
+   "method": "EmergencyLand",
+   "sig": [],
+   "patchClass": "P_EmergencyLand",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 780,
+   "cls": "BomberState",
+   "method": "CancelEmergencyLand",
+   "sig": [],
+   "patchClass": "P_CancelEmergencyLand",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 786,
+   "cls": "MissionCoordinator",
+   "method": "SetAbort",
+   "sig": [],
+   "patchClass": "P_SetAbort",
+   "prefix": "bool abort"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 792,
+   "cls": "MissionSpeedControls",
+   "method": "ToggleFFwd",
+   "sig": [],
+   "patchClass": "P_MissionSpeed",
+   "prefix": "MissionSpeedControls __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 815,
+   "cls": "StationNavigator",
+   "method": "SetCustomNavigationPoint",
+   "sig": [],
+   "patchClass": "P_NavMark",
+   "prefix": "Vector3 inDirection"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 830,
+   "cls": "StationNavigator",
+   "method": "ClearCustomNavigationPoint",
+   "sig": [],
+   "patchClass": "P_NavClear",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 846,
+   "cls": "StationGunner",
+   "method": "Focus",
+   "sig": [],
+   "patchClass": "P_GunnerFocus",
+   "prefix": "StationGunner __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 852,
+   "cls": "StationGunner",
+   "method": "DefensiveFire",
+   "sig": [],
+   "patchClass": "P_GunnerDefensive",
+   "prefix": "StationGunner __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 858,
+   "cls": "StationGunner",
+   "method": "RequestTestFire",
+   "sig": [],
+   "patchClass": "P_GunnerTestFire",
+   "prefix": "StationGunner __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 864,
+   "cls": "StationGunner",
+   "method": "RequestIncendiaryAmmo",
+   "sig": [],
+   "patchClass": "P_GunnerAmmoInc",
+   "prefix": "StationGunner __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 870,
+   "cls": "StationGunner",
+   "method": "RequestAPAmmo",
+   "sig": [],
+   "patchClass": "P_GunnerAmmoAP",
+   "prefix": "StationGunner __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 876,
+   "cls": "StationGunner",
+   "method": "RequestHEAmmo",
+   "sig": [],
+   "patchClass": "P_GunnerAmmoHE",
+   "prefix": "StationGunner __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 882,
+   "cls": "StationGunner",
+   "method": "FireMissile",
+   "sig": [],
+   "patchClass": "P_GunnerMissile",
+   "prefix": "StationGunner __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 889,
+   "cls": "StationRadioOperator",
+   "method": "GetIntel",
+   "sig": [],
+   "patchClass": "P_RadioIntel",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 895,
+   "cls": "StationRadioOperator",
+   "method": "AutoTag",
+   "sig": [],
+   "patchClass": "P_RadioAutoTag",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 901,
+   "cls": "StationRadioOperator",
+   "method": "DoSpitfires",
+   "sig": [],
+   "patchClass": "P_RadioSpitfires",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 908,
+   "cls": "BomberState",
+   "method": "DoCorkscrew",
+   "sig": [],
+   "patchClass": "P_Corkscrew",
+   "prefix": "float rechargeTime"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 914,
+   "cls": "BomberState",
+   "method": "EmergencyDive",
+   "sig": [],
+   "patchClass": "P_EmergencyDive",
+   "prefix": "bool superEmergencyDive, float rechargeTime"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 923,
+   "cls": "PhotoCamera",
+   "method": "TakePhoto",
+   "sig": [],
+   "patchClass": "P_TakePhoto",
+   "prefix": ""
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 929,
+   "cls": "BomberState",
+   "method": "DoEvadeFlak",
+   "sig": [],
+   "patchClass": "P_FlakEvade",
+   "prefix": "float duration, float rechargeTime"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 889,
+   "cls": "MissionTarget",
+   "method": "DamageGetPassthrough",
+   "sig": [],
+   "patchClass": "P_MissionTargetDamage",
+   "prefix": "MissionTarget __instance, float amt"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 898,
+   "cls": "MissionTargetDam",
+   "method": "DamageGetPassthrough",
+   "sig": [],
+   "patchClass": "P_MissionTargetDamDamage",
+   "prefix": "MissionTargetDam __instance, float amt"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 907,
+   "cls": "FighterPlane",
+   "method": "Damage",
+   "sig": [],
+   "patchClass": "P_FighterDamage",
+   "prefix": "FighterPlane __instance, float amt"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 921,
+   "cls": "TaggableItem",
+   "method": "SetTagComplete",
+   "sig": [],
+   "patchClass": "P_TagComplete",
+   "prefix": "TaggableItem __instance"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 930,
+   "cls": "TaggableItem",
+   "method": "SetTagIncomplete",
+   "sig": [],
+   "patchClass": "P_TagIncomplete",
+   "prefix": "TaggableItem __instance"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 940,
+   "cls": "BomberNavigation",
+   "method": "SetNavigationPoint",
+   "sig": [
+    "BomberNavigation.NavigationPoint"
+   ],
+   "patchClass": "P_NavPointSet",
+   "prefix": "BomberNavigation.NavigationPoint targetPoint"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 949,
+   "cls": "BomberNavigation",
+   "method": "SetNavigationPoint",
+   "sig": [
+    "Vector3d",
+    "BomberNavigation.NavigationPointType",
+    "GameObject"
+   ],
+   "patchClass": "P_NavPointSetPosition",
+   "prefix": "Vector3d position, BomberNavigation.NavigationPointType pointType, GameObject associatedObject"
+  },
+  {
+   "file": "CommandSync.cs",
+   "line": 379,
+   "cls": "tk2dUIItem",
+   "method": "Release",
+   "sig": [],
+   "patchClass": "tk2dUIItem_Release_Capture",
+   "prefix": "tk2dUIItem __instance"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 183,
+   "cls": "BomberUpgradeConfig",
+   "method": "SetUpgrade",
+   "sig": [],
+   "patchClass": "P_BomberUpgrade_SetUpgrade",
+   "prefix": "string slotId, EquipmentUpgradeFittableBase fromType"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 193,
+   "cls": "BomberUpgradeConfig",
+   "method": "SetUpgradeDetail",
+   "sig": [],
+   "patchClass": "P_BomberUpgrade_SetUpgradeDetail",
+   "prefix": "string slotId, string detail, string value"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 203,
+   "cls": "Crewman",
+   "method": "SetEquippedFor",
+   "sig": [],
+   "patchClass": "P_Crewman_SetEquippedFor",
+   "prefix": "Crewman __instance, CrewmanGearType typeBase, CrewmanEquipmentBase equipment"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 227,
+   "cls": "SaveData",
+   "method": "AddBalance",
+   "sig": [],
+   "patchClass": "P_SaveData_AddBalance",
+   "prefix": "int amt"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 237,
+   "cls": "SaveData",
+   "method": "AddIntel",
+   "sig": [],
+   "patchClass": "P_SaveData_AddIntel",
+   "prefix": "int amt"
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 55,
+   "cls": "GameFlow",
+   "method": "LoadGame",
+   "sig": [],
+   "patchClass": "P_GameFlow_LoadGame",
+   "prefix": "int saveIndex"
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 73,
+   "cls": "GameFlow",
+   "method": "GoToMission",
+   "sig": [
+    "CampaignStructure.CampaignMission"
+   ],
+   "patchClass": "P_GameFlow_GoToMission",
+   "prefix": "CampaignStructure.CampaignMission campaignMission"
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 103,
+   "cls": "GameFlow",
+   "method": "StartNewGame",
+   "sig": [],
+   "patchClass": "P_GameFlow_StartNewGame",
+   "prefix": "int saveIndex"
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 121,
+   "cls": "GameFlow",
+   "method": "StartNewGameSkip",
+   "sig": [],
+   "patchClass": "P_GameFlow_StartNewGameSkip",
+   "prefix": "int saveIndex"
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 139,
+   "cls": "GameFlow",
+   "method": "GoToAirbaseBasic",
+   "sig": [],
+   "patchClass": "P_GameFlow_GoToAirbaseBasic",
+   "prefix": ""
+  }
+ ],
+ "fields": [
+  {
+   "file": "ClickRouter.cs",
+   "line": 27,
+   "cls": "ContextControl",
+   "field": "m_currentlySelectedCrewman"
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 363,
+   "cls": "ContextControl",
+   "field": "m_inputLockedCounter"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 801,
+   "cls": "MissionSpeedControls",
+   "field": "m_targetSpeed"
+  },
+  {
+   "file": "CommandSync.cs",
+   "line": 39,
+   "cls": "ContextControl",
+   "field": "m_currentlySelectedCrewman"
+  },
+  {
+   "file": "CommandSync.cs",
+   "line": 242,
+   "cls": "NavigatorStationPanel",
+   "field": "m_directionMarkerButton"
+  },
+  {
+   "file": "CommandSync.cs",
+   "line": 243,
+   "cls": "NavigatorStationPanel",
+   "field": "m_clearMarkerButton"
+  },
+  {
+   "file": "CommandSync.cs",
+   "line": 353,
+   "cls": "tk2dUIItem",
+   "field": "isPressed"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 256,
+   "cls": "StartScreen",
+   "field": "m_gameModeEndless"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 70,
+   "cls": "BomberState",
+   "field": "m_currentFlightState"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 466,
+   "cls": "BomberFlightPhysicsModel",
+   "field": "m_landingMesh"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 627,
+   "cls": "BomberCamera",
+   "field": "m_xRotation"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 628,
+   "cls": "BomberCamera",
+   "field": "m_lastXRotationExternal"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 629,
+   "cls": "BomberCamera",
+   "field": "m_lastBomberXRotation"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 667,
+   "cls": "BomberCamera",
+   "field": "m_trackingCamera"
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 482,
+   "cls": "StationGunner",
+   "field": "m_rotationNodeY"
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 483,
+   "cls": "StationGunner",
+   "field": "m_rotationNodeX"
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 484,
+   "cls": "StationGunner",
+   "field": "m_raycastGuns"
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 485,
+   "cls": "RaycastGunTurret",
+   "field": "m_firing"
+  }
+ ],
+ "methods": [
+  {
+   "file": "CoopPlugin.cs",
+   "line": 142,
+   "cls": "BombLoad",
+   "method": "DropBombs",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 143,
+   "cls": "StationGunner",
+   "method": "Focus",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 144,
+   "cls": "StationNavigator",
+   "method": "SetCustomNavigationPoint",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 145,
+   "cls": "BomberState",
+   "method": "TakeOff",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 147,
+   "cls": "MissionTarget",
+   "method": "DamageGetPassthrough",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 148,
+   "cls": "FighterPlane",
+   "method": "Damage",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 149,
+   "cls": "TaggableItem",
+   "method": "SetTagComplete",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 152,
+   "cls": "BomberNavigation",
+   "method": "SetNavigationPoint",
+   "sig": [
+    "BomberNavigation.NavigationPoint"
+   ]
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 155,
+   "cls": "SkillRefreshTimer.SkillTimer",
+   "method": "Start",
+   "sig": [
+    "float",
+    "float"
+   ]
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 157,
+   "cls": "SkillRefreshTimer.SkillTimer",
+   "method": "FinishEarly",
+   "sig": []
+  }
+ ]
+}

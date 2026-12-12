@@ -80,7 +80,11 @@ def main():
 
     version = read_version()
     tag = "v" + version
+    # 本地包名含中文（给用户看的），Release 附件名必须是 ASCII，
+    # 否则 GitHub 会把中文规范化成 "BomberCrew.Mod_v0.9.1.zip"，
+    # 导致按名字判断的幂等逻辑失效、重跑时重复上传。
     name = "BomberCrew联机Mod_v%s.zip" % version
+    asset_name = "BomberCrewCoop_v%s.zip" % version
     asset_path = os.path.join(ROOT, "dist", name)
     if not os.path.exists(asset_path):
         print("dist/%s 不存在，先打包..." % name)
@@ -115,16 +119,16 @@ def main():
     rel_id = rel["id"]
     upload_url = rel["upload_url"].split("{")[0]
 
-    # 2) 同名附件先删
+    # 2) 清掉本 release 下所有 zip 附件（含历史上传时被 GitHub 规范化过的中文名）
     for a in call("GET", "/repos/%s/releases/%d/assets" % (OWNER_REPO, rel_id), token) or []:
-        if a.get("name") == name:
+        if (a.get("name") or "").lower().endswith(".zip"):
             call("DELETE", "/repos/%s/releases/assets/%d" % (OWNER_REPO, a["id"]), token)
-            print("删除旧附件:", name)
+            print("删除旧附件:", a["name"])
 
     # 3) 上传
     blob = open(asset_path, "rb").read()
     req = urllib.request.Request(
-        upload_url + "?name=" + urllib.parse.quote(name),
+        upload_url + "?name=" + urllib.parse.quote(asset_name),
         data=blob, method="POST")
     req.add_header("Authorization", "Bearer " + token)
     req.add_header("Accept", "application/vnd.github+json")
