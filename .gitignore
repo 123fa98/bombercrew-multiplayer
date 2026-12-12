@@ -1,0 +1,23 @@
+# ---- 构建产物 ----
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# ---- 游戏本体反编译代码与原始 DLL（版权归 Curve Digital / Runner Duck，绝不外传）----
+decompiled/
+gamedlls/
+vendor/
+
+# ---- 发布包（含 BepInEx 二进制，走 release 附件，不进源码仓库）----
+dist/
+*.zip
+
+# ---- 运行时日志 ----
+*.log
+BepInEx/LogOutput.log
+
+# ---- 系统 ----
+Thumbs.db
+.DS_Store
