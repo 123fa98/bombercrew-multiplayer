@@ -131,6 +131,11 @@ namespace Coop
                 int hull = UnitSync.InstallHullPatches(harmony);
                 Log.LogInfo("Hull damage hooks installed on " + hull + " bomber part types.");
 
+                // Support-ability timers. Also installed by hand: a bad hook here must
+                // not abort the PatchAll sweep above and take every other channel down.
+                int ability = AbilityPatches.Install(harmony);
+                Log.LogInfo("Ability timer hooks installed on " + ability + "/2 methods.");
+
                 int patched = 0;
                 foreach (var m in harmony.GetPatchedMethods()) patched++;
                 Log.LogInfo("Harmony patched " + patched + " game methods.");

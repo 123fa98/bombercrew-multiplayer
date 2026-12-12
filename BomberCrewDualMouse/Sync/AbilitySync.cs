@@ -659,23 +659,62 @@ namespace Coop
         }
     }
 
-    // ------------------------------------------------------------------
-    // hooks
-    // ------------------------------------------------------------------
-
-    [HarmonyPatch(typeof(SkillRefreshTimer.SkillTimer), "Start", new Type[] { typeof(float), typeof(float) })]
-    internal static class P_SkillTimerStart
+    /// <summary>
+    /// Installed by reflection rather than [HarmonyPatch], so a failure here cannot
+    /// abort the whole PatchAll sweep (which would silently kill every other sync).
+    /// </summary>
+    internal static class AbilityPatches
     {
-        static void Postfix(SkillRefreshTimer.SkillTimer __instance, float useTime, float rechargeTime)
+        public static int Install(Harmony harmony)
+        {
+            Type t = typeof(SkillRefreshTimer.SkillTimer);
+            int n = 0;
+
+            MethodInfo start = null;
+            MethodInfo finish = null;
+            try { start = t.GetMethod("Start", new Type[] { typeof(float), typeof(float) }); } catch { }
+            try { finish = t.GetMethod("FinishEarly", new Type[0]); } catch { }
+
+            try
+            {
+                if (start != null)
+                {
+                    var post = new HarmonyMethod(typeof(AbilityPatches).GetMethod("StartPost",
+                        BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public));
+                    harmony.Patch(start, null, post);
+                    n++;
+                }
+            }
+            catch (Exception e)
+            {
+                if (CoopPlugin.Log != null) CoopPlugin.Log.LogWarning("Ability start hook failed: " + e.Message);
+            }
+
+            try
+            {
+                if (finish != null)
+                {
+                    var post = new HarmonyMethod(typeof(AbilityPatches).GetMethod("CancelPost",
+                        BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public));
+                    harmony.Patch(finish, null, post);
+                    n++;
+                }
+            }
+            catch (Exception e)
+            {
+                if (CoopPlugin.Log != null) CoopPlugin.Log.LogWarning("Ability cancel hook failed: " + e.Message);
+            }
+
+            return n;
+        }
+
+        // invoked by Harmony
+        private static void StartPost(SkillRefreshTimer.SkillTimer __instance, float useTime, float rechargeTime)
         {
             try { AbilitySync.CaptureStart(__instance, useTime, rechargeTime); } catch { }
         }
-    }
 
-    [HarmonyPatch(typeof(SkillRefreshTimer.SkillTimer), "FinishEarly")]
-    internal static class P_SkillTimerFinishEarly
-    {
-        static void Postfix(SkillRefreshTimer.SkillTimer __instance)
+        private static void CancelPost(SkillRefreshTimer.SkillTimer __instance)
         {
             try { AbilitySync.CaptureCancel(__instance); } catch { }
         }
