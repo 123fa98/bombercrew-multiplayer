@@ -32,7 +32,8 @@ namespace Coop
         public const byte KIND_BOOST = 11;        // payload: byte 0=lean, 1=rich
         public const byte KIND_EMERGENCY_LAND = 12; // payload: byte 0=cancel, 1=start
         public const byte KIND_ABORT = 13;        // payload: byte 0/1
-        public const byte KIND_SPEED = 14;        // payload: byte 0=1x, 1=3x (slowdown stays local)
+        public const byte KIND_SPEED = 14;        // payload: byte 0=1x, 1=3x
+        public const byte KIND_SLOWDOWN = 34;     // payload: byte 0=end, 1=start (Ctrl slow-motion)
         public const byte KIND_NAV_MARK = 20;     // payload: float x3 (custom navigation direction)
         public const byte KIND_NAV_CLEAR = 21;    // no payload
         public const byte KIND_GUNNER_FOCUS = 22; // payload: byte stationIndex
@@ -61,7 +62,8 @@ namespace Coop
         public static bool IsKind(byte kind)
         {
             return (kind >= KIND_ALTITUDE && kind <= KIND_SPEED)
-                || (kind >= KIND_NAV_MARK && kind <= KIND_PHOTO);
+                || (kind >= KIND_NAV_MARK && kind <= KIND_PHOTO)
+                || kind == KIND_SLOWDOWN;
         }
 
         public static int Sent;
@@ -130,6 +132,71 @@ namespace Coop
                 return systems.GetStationFor((BomberSystems.StationType)index);
             }
             catch { return null; }
+        }
+
+        // Slow-motion (Ctrl) internals, resolved once.
+        private static System.Reflection.FieldInfo _fDoingSlowdown;
+        private static System.Reflection.FieldInfo _fSlowdownRemaining;
+        private static System.Reflection.FieldInfo _fSlowdownMax;
+        private static System.Reflection.FieldInfo _fTargetSpeed;
+        private static System.Reflection.FieldInfo _fCurrentSpeed;
+        private static bool _slowdownFieldsResolved;
+
+        private static void ResolveSlowdownFields()
+        {
+            if (_slowdownFieldsResolved) return;
+            _slowdownFieldsResolved = true;
+            try { _fDoingSlowdown = AccessTools.Field(typeof(MissionSpeedControls), "m_isDoingSlowdown"); } catch { }
+            try { _fSlowdownRemaining = AccessTools.Field(typeof(MissionSpeedControls), "m_slowdownAmountRemaining"); } catch { }
+            try { _fSlowdownMax = AccessTools.Field(typeof(MissionSpeedControls), "m_maxSlowdownTime"); } catch { }
+            try { _fTargetSpeed = AccessTools.Field(typeof(MissionSpeedControls), "m_targetSpeed"); } catch { }
+            try { _fCurrentSpeed = AccessTools.Field(typeof(MissionSpeedControls), "m_currentSpeed"); } catch { }
+        }
+
+        /// <summary>Expose the slow-motion state field to the Update postfix patch.</summary>
+        public static void ResolveSlowdownFieldsForPatch(MissionSpeedControls sc, out System.Reflection.FieldInfo fDoing)
+        {
+            ResolveSlowdownFields();
+            fDoing = _fDoingSlowdown;
+        }
+
+        /// <summary>
+        /// Replay a slow-motion toggle on the peer. Slow-motion is a local
+        /// Time.timeScale change. The receiving side does NOT hold Ctrl, so the game's
+        /// Update loop would immediately cancel a mirrored m_isDoingSlowdown. We
+        /// therefore drive the two speed fields directly: set target/current to 0.5
+        /// (slow) or restore 1.0, so Update sees no delta and leaves timeScale alone.
+        /// </summary>
+        private static void ApplySlowdown(bool active)
+        {
+            try
+            {
+                ResolveSlowdownFields();
+                var sc = Singleton<MissionSpeedControls>.Instance;
+                if (sc == null) return;
+
+                if (_fTargetSpeed != null) _fTargetSpeed.SetValue(sc, active ? 0.5f : 1f);
+                if (_fCurrentSpeed != null) _fCurrentSpeed.SetValue(sc, active ? 0.5f : 1f);
+
+                if (active)
+                {
+                    // Give it budget so the recovery logic has something to draw from.
+                    if (_fSlowdownRemaining != null && _fSlowdownMax != null)
+                    {
+                        float max = 10f;
+                        try { max = (float)_fSlowdownMax.GetValue(sc); } catch { }
+                        _fSlowdownRemaining.SetValue(sc, max);
+                    }
+                    // Reflect it immediately; Update will not fight us because
+                    // current==target now.
+                    try { Time.timeScale = 0.5f; } catch { }
+                }
+                else
+                {
+                    try { Time.timeScale = 1f; } catch { }
+                }
+            }
+            catch { }
         }
 
         private static StationRadioOperator GetRadio()
@@ -284,6 +351,14 @@ namespace Coop
             var w = new PayloadWriter();
             w.Byte(speed >= 2f ? (byte)1 : (byte)0);
             SendRaw(KIND_SPEED, w.ToArray());
+        }
+
+        public static void CaptureSlowdown(bool active)
+        {
+            if (Applying) return;
+            var w = new PayloadWriter();
+            w.Byte(active ? (byte)1 : (byte)0);
+            SendRaw(KIND_SLOWDOWN, w.ToArray());
         }
 
         public static void CaptureNavMark(Vector3 dir)
@@ -548,6 +623,12 @@ namespace Coop
                             catch { }
                             break;
                         }
+                    case KIND_SLOWDOWN:
+                        {
+                            bool active = r.Byte() != 0;
+                            ApplySlowdown(active);
+                            break;
+                        }
                     case KIND_NAV_MARK:
                         {
                             Vector3 dir = new Vector3(r.Float(), r.Float(), r.Float());
@@ -802,6 +883,39 @@ namespace Coop
                 if (f == null) return;
                 float target = (float)f.GetValue(__instance);
                 ActionSync.CaptureSpeed(target >= 2f ? 1f : 3f);
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>
+    /// Slow-motion (hold Ctrl) is a local Time.timeScale change. Capture the
+    /// state flip so the peer enters/exits slow-motion together with the sender,
+    /// otherwise the two simulations run at different rates and the aircraft drift.
+    /// </summary>
+    [HarmonyPatch(typeof(MissionSpeedControls), "Update")]
+    internal static class P_MissionSpeed_Slowdown
+    {
+        private static bool _last;
+        private static bool _inited;
+
+        static void Postfix(MissionSpeedControls __instance)
+        {
+            try
+            {
+                ActionSync.ResolveSlowdownFieldsForPatch(__instance, out var fDoing);
+                if (fDoing == null) return;
+
+                bool active = (bool)fDoing.GetValue(__instance);
+                if (!_inited)
+                {
+                    _inited = true;
+                    _last = active;
+                    return;
+                }
+                if (active == _last) return;
+                _last = active;
+                ActionSync.CaptureSlowdown(active);
             }
             catch { }
         }

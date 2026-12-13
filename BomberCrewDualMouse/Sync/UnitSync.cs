@@ -175,7 +175,16 @@ namespace Coop
 
         /// <summary>
         /// Called from the DamageGetPassthrough prefix of every bomber-part type.
-        /// Returns false to swallow the hit (guest follows the host's aircraft).
+        ///
+        /// The aircraft is a single shared object, so its damage must be global and
+        /// single-sourced. The host owns the aircraft's integrity: it applies every
+        /// hit locally, then broadcasts it to every guest. A guest does NOT apply a
+        /// hit locally (that would double the damage), but it DOES upload the hit to
+        /// the host, so an attack that only landed on the guest's copy still counts
+        /// — otherwise the shared aircraft would be immortal against guest-side AI.
+        ///
+        /// Returns false only on the guest to swallow the local duplicate; the host
+        /// side always returns true (its local hit is the authoritative one).
         /// </summary>
         public static bool OnBomberPartDamage(Damageable victim, float amount, DamageSource ds)
         {
@@ -185,12 +194,11 @@ namespace Coop
             CoopPlugin p = Plugin();
             if (p == null) return true;
 
-            if (p.IsHost)
+            // Both host and guest record the hit for broadcast. The host applies it
+            // locally (return true); the guest uploads it (return false).
+            GameObject bomber = CommandSync.Bomber();
+            if (bomber != null && _hullQueue.Count < MaxHullPerPacket * 4)
             {
-                GameObject bomber = CommandSync.Bomber();
-                if (bomber == null) return true;
-                if (_hullQueue.Count >= MaxHullPerPacket * 4) return true;   // never grow unbounded
-
                 HullHit hit = new HullHit();
                 hit.Path = ItemPath.Rel(bomber.transform, victim.transform);
                 hit.Amount = amount;
@@ -198,14 +206,16 @@ namespace Coop
                 try { if (ds != null) t = (byte)(int)ds.m_damageType; } catch { }
                 hit.Type = t;
                 _hullQueue.Add(hit);
-                return true;
             }
 
-            // Guest: the aircraft's integrity is the host's business. Block local
-            // damage, but fail open if the host stopped talking (0.9 had nothing
-            // to apply for 3 s -> let the local simulation run again).
-            if (SinceHostPacket > 3f) return true;
-            return false;
+            if (p.IsHost)
+            {
+                return true;   // host applies the hit locally
+            }
+
+            // Guest: do not apply locally — the host's broadcast will. Fail open if
+            // the host stopped talking so a lone guest is not invulnerable.
+            return SinceHostPacket > 3f;
         }
 
         private static void FlushHull()

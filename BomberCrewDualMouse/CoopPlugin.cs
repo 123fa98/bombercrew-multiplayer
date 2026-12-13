@@ -22,7 +22,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.0.1";
+        public const string PluginVersion = "1.0.2";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -648,7 +648,7 @@ namespace Coop
             GUILayout.Label("最多 " + (NetHost.MaxClients + 1) + " 人：1 个房主 + "
                 + NetHost.MaxClients + " 位加入者，共用同一架飞机。\n"
                 + "房主选存档 → 所有人进同一机库 → 只有房主能开始任务。\n"
-                + "各自视角/鼠标/选中组员独立；ESC 本地暂停。", _dim);
+                + "各自视角/鼠标/选中组员独立；ESC 查看界面不暂停游戏。", _dim);
 
             GUILayout.EndVertical();
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 22f));

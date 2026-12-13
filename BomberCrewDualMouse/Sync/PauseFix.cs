@@ -93,7 +93,7 @@ namespace Coop
                     // A physical press produces GetButtonDown and later GetButtonUp;
                     // the cooldown keeps it to ONE logical press.
                     _nextAllowedTime = now + 0.35f;
-                    if (IsPaused())
+                    if (MenuOpen())
                     {
                         _closePending = 2;       // give the pause menu's own listener a chance
                         _openPending = 0;
@@ -142,6 +142,20 @@ namespace Coop
             try { return Singleton<GameFlow>.Instance.IsPaused(); } catch { return false; }
         }
 
+        /// <summary>True in co-op (host or guest). The pause menu then becomes
+        /// view-only: it opens over a still-running simulation.</summary>
+        private static bool IsOnline()
+        {
+            try { return CoopPlugin.Local != null && CoopPlugin.Local.IsOnline; } catch { return false; }
+        }
+
+        /// <summary>True when the pause menu is on screen OR the game is frozen.
+        /// In co-op the game is never frozen, so this collapses to menu-visible.</summary>
+        private static bool MenuOpen()
+        {
+            return IsPaused() || IsPauseMenuShown();
+        }
+
         private static bool IsPauseMenuShown()
         {
             try
@@ -186,6 +200,12 @@ namespace Coop
             // SetPaused(false)), we must restore the freeze, NOT declare victory.
             if (IsPauseMenuShown())
             {
+                if (IsOnline())
+                {
+                    // Co-op: menu on screen over a running game is the desired state.
+                    _verifyPending = 0;
+                    return;
+                }
                 ApplyPause(true);
                 _verifyPending = 4;
                 return;
@@ -245,6 +265,18 @@ namespace Coop
             }
             else detail += "no pause prefab; ";
 
+            // Co-op: after showing the menu, un-freeze the game (the menu's OnEnable
+            // set timeScale=0; we want a view-only menu over a running simulation).
+            if (IsOnline())
+            {
+                _verifyPending = 0;
+                _suppressGuardUntil = Time.unscaledTime + 0.6f;
+                try { Singleton<GameFlow>.Instance.SetPaused(false); }
+                catch { }
+                Info("co-op view-only pause menu opened (game kept running).");
+                return;
+            }
+
             _verifyPending = 4;
             Info("ESC pause repair (attempt " + _attempts + "): " + detail
                 + "listeners=" + ListenerCount() + ", popup=" + AnyPopup());
@@ -259,6 +291,11 @@ namespace Coop
             }
             if (IsPauseMenuShown())
             {
+                if (IsOnline())
+                {
+                    // Co-op: view-only menu. Do not restore the freeze.
+                    return;
+                }
                 // Menu is visible but the game is still running. Do NOT call this
                 // success (v1.0.0 did); restore the freeze and keep verifying.
                 ApplyPause(true);
@@ -284,6 +321,27 @@ namespace Coop
         private static void ForceResume()
         {
             _suppressGuardUntil = Time.unscaledTime + 0.6f;
+
+            if (IsOnline())
+            {
+                // Co-op: the game was never frozen, so the only thing to do is
+                // dismiss the view-only menu (its OnDisable runs SetPaused(false),
+                // a no-op here).
+                if (!IsPauseMenuShown()) return;
+                try
+                {
+                    var mgr = Singleton<UIPopupManager>.Instance;
+                    mgr.CanDismissPopup(true);
+                    mgr.DismissCurrentPopup();
+                    Info("co-op view-only pause menu closed.");
+                }
+                catch (Exception e)
+                {
+                    Warn("resume repair failed: " + e.Message);
+                }
+                return;
+            }
+
             if (!IsPaused() || !IsPauseMenuShown()) return;   // game already handled it
             try
             {
@@ -326,6 +384,16 @@ namespace Coop
                 if (_menu == null || !_menu.isActiveAndEnabled) return;
             }
 
+            if (IsOnline())
+            {
+                // Co-op: the menu must NOT freeze the game. The menu's OnEnable set
+                // SetPaused(true) (timeScale=0); keep undoing it so the mission keeps
+                // running behind the view-only pause menu.
+                if (!IsPaused()) return;
+                ApplyResume(false);
+                return;
+            }
+
             if (IsPaused()) return;
             ApplyPause(false);
         }
@@ -345,6 +413,23 @@ namespace Coop
             catch (Exception e)
             {
                 Warn("SetPaused(true) failed: " + e.Message);
+            }
+        }
+
+        /// <summary>Co-op: un-freeze the game while the view-only menu is visible.</summary>
+        private static void ApplyResume(bool forceLog)
+        {
+            try
+            {
+                float before = Time.timeScale;
+                Singleton<GameFlow>.Instance.SetPaused(false);
+                if (forceLog || _guardFixes <= 3)
+                    Info("co-op un-freeze (menu visible but paused): timeScale "
+                        + before + " -> " + Time.timeScale);
+            }
+            catch (Exception e)
+            {
+                Warn("SetPaused(false) failed: " + e.Message);
             }
         }
 
