@@ -12,10 +12,20 @@ namespace Coop.Net
         public const byte MSG_WELCOME = 2; // host -> guest: name (utf8)
         public const byte MSG_CMD = 3;     // both ways: semantic player command
         public const byte MSG_STATE = 4;   // host -> guest: world snapshot
-        public const byte MSG_BYE = 5;
+        public const byte MSG_BYE = 5;     // host -> guest: rejection reason (utf8)
         public const byte MSG_PING = 6;    // host -> guest: keepalive (no payload)
         public const byte MSG_PONG = 7;    // guest -> host: keepalive reply (no payload)
         public const byte MSG_SESSION = 8; // host -> guest: lobby/session state (phase, slot, save json)
+
+        /// <summary>
+        /// Bumped to 2 for the 4-player build. Handshake payloads now start with this
+        /// byte, so a v1 client/host refuses a mismatched peer instead of silently
+        /// misinterpreting multi-client broadcasts.
+        ///
+        ///   MSG_HELLO   guest -> host: [byte protocol][utf8 name]
+        ///   MSG_WELCOME host  -> guest: [byte protocol][byte clientId][utf8 hostName]
+        /// </summary>
+        public const byte PROTOCOL_VERSION = 2;
 
         public static byte[] Build(byte type, byte[] payload)
         {

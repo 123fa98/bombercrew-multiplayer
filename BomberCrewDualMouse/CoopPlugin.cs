@@ -12,17 +12,17 @@ using UnityEngine.SceneManagement;
 namespace Coop
 {
     /// <summary>
-    /// Bomber Crew co-op: two independent game instances, each with its own camera,
-    /// its own cursor and its own selection. Player actions are translated into
-    /// semantic commands and replayed on the other instance, and the host keeps
-    /// the battle state aligned.
+    /// Bomber Crew co-op: up to four independent game instances (1 host + 3 guests),
+    /// each with its own camera, cursor and selected crewman. Player actions are
+    /// translated into semantic commands, replayed on every other instance, and
+    /// the host keeps the battle state aligned.
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class CoopPlugin : BaseUnityPlugin
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "0.9.1";
+        public const string PluginVersion = "1.0.0";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -41,7 +41,7 @@ namespace Coop
         private float _statusUntil;
         private GUIStyle _label, _button, _box, _textField, _title, _ok, _warn, _dim;
         private bool _stylesReady;
-        private Rect _windowRect = new Rect(20f, 20f, 410f, 450f);
+        private Rect _windowRect = new Rect(20f, 20f, 420f, 540f);
 
         // session state polling (host): detect scene/mode/slot changes and broadcast
         private string _lastSessionScene = "";
@@ -49,7 +49,6 @@ namespace Coop
         private byte _lastSessionMode = 255;
         private int _lastSessionSlot = -2;
         private float _sessionPollTimer;
-        private bool _wasHostConnected;
 
         // diagnostics
         private bool _debugDump;
@@ -63,19 +62,15 @@ namespace Coop
         private float _testCmdTimer;
         private float _testCmdDelay = 5f;
 
-        public bool IsOnline
-        {
-            get
-            {
-                bool hostOn = _host != null && _host.Connected;
-                bool guestOn = _guest != null && _guest.Connected;
-                return hostOn || guestOn;
-            }
-        }
-
+        /// <summary>
+        /// The host is the authority as soon as it starts listening, even before
+        /// anyone joins (and after everyone leaves). Previously IsHost required a
+        /// connected guest, which made a lone host look like a follower and broke
+        /// session authority as soon as all guests disconnected.
+        /// </summary>
         public bool IsHost
         {
-            get { return _host != null && _host.Connected; }
+            get { return _host != null && _host.Listening; }
         }
 
         public bool IsGuest
@@ -83,16 +78,29 @@ namespace Coop
             get { return _guest != null && _guest.Connected; }
         }
 
+        public bool IsOnline
+        {
+            get { return IsHost || IsGuest; }
+        }
+
+        /// <summary>Number of players in the room including the host.</summary>
+        public int PlayerCount
+        {
+            get { return IsHost ? 1 + _host.ClientCount : (IsGuest ? 2 : 1); }
+        }
+
         public void SendCommand(byte[] payload)
         {
-            if (_host != null && _host.Connected) _host.SendCommand(payload);
+            // Host: broadcast to every guest. Guest: upload to the host, which
+            // replays it locally and relays it to the other guests.
+            if (_host != null && _host.Listening) _host.SendCommand(payload);
             if (_guest != null && _guest.Connected) _guest.SendCommand(payload);
         }
 
-        /// <summary>Host -> guest session message (save slot / airbase / mission flow).</summary>
+        /// <summary>Host -> all guests session message (save slot / airbase / mission flow).</summary>
         public void SendSession(byte[] payload)
         {
-            if (_host != null && _host.Connected) _host.SendSession(payload);
+            if (_host != null && _host.Listening) _host.SendSession(payload);
         }
 
         private void Awake()
@@ -155,6 +163,8 @@ namespace Coop
                 VerifyPatch(typeof(SkillRefreshTimer.SkillTimer), "Start",
                     typeof(float), typeof(float));
                 VerifyPatch(typeof(SkillRefreshTimer.SkillTimer), "FinishEarly");
+                // v1.0 ESC pause repair
+                VerifyPatch(typeof(MainActionButtonMonitor), "Update");
             }
             catch (Exception e)
             {
@@ -173,7 +183,9 @@ namespace Coop
             catch { _testCmdDelay = 5f; }
             _testCmdPath = Environment.GetEnvironmentVariable("BCDM_TEST_CMD");
 
-            Log.LogInfo(PluginName + " v" + PluginVersion + " loaded. F8 = co-op menu.");
+            Log.LogInfo(PluginName + " v" + PluginVersion + " loaded. F8 = co-op menu. "
+                + "Protocol v" + NetIo.PROTOCOL_VERSION + ", up to "
+                + (NetHost.MaxClients + 1) + " players (1 host + " + NetHost.MaxClients + " guests).");
             AutoStartFromEnvironment();
         }
 
@@ -249,28 +261,40 @@ namespace Coop
                 // Both sides: support ability timers (cooldown / active buff).
                 AbilitySync.Tick(Time.deltaTime);
 
-                // ESC must keep working while the co-op session is up.
-                HandlePauseKey();
+                // ESC repair is driven by PauseFix from MainActionButtonMonitor.Update,
+                // so it keeps working even if another sync tick throws here.
 
-                // Host: replay guest commands, publish world state.
+                // Host: replay guest commands, relay them to the other guests,
+                // publish world state.
                 if (_host != null && _host.Listening)
                 {
                     NetHost.InMsg msg;
                     while (_host.TryDequeueInbox(out msg))
                     {
-                        if (msg.Type == NetIo.MSG_CMD) CommandSync.Apply(msg.Payload);
+                        if (msg.Type != NetIo.MSG_CMD) continue;
+                        try { CommandSync.Apply(msg.Payload); }
+                        catch (Exception e) { Log.LogWarning("Host replay failed: " + e.Message); }
+                        // The host already executed it locally; the originator
+                        // executed it on its own machine. Relay to the rest only.
+                        _host.RelayCommand(msg.Payload, msg.SenderId);
+                    }
+
+                    // Late joiners get a session snapshot addressed ONLY to them.
+                    // A broadcast here would replay LoadGame on guests already in
+                    // flight and drag everyone back to the airbase.
+                    int joinedId;
+                    while (_host.TryTakeJoin(out joinedId))
+                    {
+                        byte[] snapshot = SessionSync.BuildFromScene();
+                        if (snapshot != null)
+                        {
+                            _host.SendSessionTo(joinedId, snapshot);
+                            Log.LogInfo("Sent session snapshot to new guest #" + joinedId);
+                        }
                     }
 
                     if (_host.Connected)
                     {
-                        // Fresh connection: broadcast session immediately so a guest
-                        // who joins mid-game jumps straight to the host's state.
-                        if (!_wasHostConnected)
-                        {
-                            _lastSessionScene = "\x00force\x00";
-                            PollAndPublishSession();
-                        }
-
                         _stateTimer += Time.unscaledDeltaTime;
                         float interval = 1f / Mathf.Clamp(_syncHz.Value, 1, 30);
                         if (_stateTimer >= interval)
@@ -289,7 +313,6 @@ namespace Coop
                             CombatSync.SendObjectives();
                         }
                     }
-                    _wasHostConnected = _host.Connected;
                 }
 
                 // Guest: replay host commands, ease onto host state.
@@ -324,79 +347,9 @@ namespace Coop
             }
         }
 
-        // ------------------------------------------------------------------
-        // pause
-        //
-        // The game routes ESC through MainActionButtonMonitor, which walks its
-        // listener list backwards and stops at the first listener returning true.
-        // Station panels and popups register listeners; a replayed remote click can
-        // leave one registered that never gets removed, and then ContextControl's
-        // pause listener (registered early) is never reached: ESC looks dead.
-        //
-        // So: give the native path a quarter of a second, then repair it ourselves.
-        // ------------------------------------------------------------------
-        private float _escTimer;
-
-        private void HandlePauseKey()
-        {
-            if (!IsOnline)
-            {
-                _escTimer = 0f;
-                return;
-            }
-
-            if (Input.GetKeyDown(KeyCode.Escape)) _escTimer = 0.25f;
-            if (_escTimer <= 0f) return;
-
-            _escTimer -= Time.unscaledDeltaTime;
-            if (_escTimer > 0f) return;
-
-            bool paused = false, popup = false;
-            try { paused = Singleton<GameFlow>.Instance.IsPaused(); } catch { }
-            try { popup = Singleton<UIPopupManager>.Instance.IsCurrentlyShowingPopup; } catch { }
-            if (paused || popup) return;                 // the game handled it
-
-            int lockCount = -1;
-            try
-            {
-                var cc = Singleton<ContextControl>.Instance;
-                var f = AccessTools.Field(typeof(ContextControl), "m_inputLockedCounter");
-                if (cc != null && f != null)
-                {
-                    lockCount = (int)f.GetValue(cc);
-                    if (lockCount != 0) f.SetValue(cc, 0);      // stuck input lock
-                }
-            }
-            catch { }
-
-            try
-            {
-                var cc = Singleton<ContextControl>.Instance;
-                if (cc != null) cc.TryPause();
-            }
-            catch { }
-
-            try
-            {
-                paused = Singleton<GameFlow>.Instance.IsPaused();
-                popup = Singleton<UIPopupManager>.Instance.IsCurrentlyShowingPopup;
-                if (!paused && !popup)
-                {
-                    Singleton<GameFlow>.Instance.SetPaused(true);
-                    GameObject prefab = Singleton<GameFlow>.Instance.GetPauseMenuPrefab();
-                    if (prefab != null) Singleton<UIPopupManager>.Instance.DisplayPopup(prefab);
-                    Log.LogInfo("Pause forced (native ESC path was blocked, inputLock=" + lockCount + ").");
-                }
-                else
-                {
-                    Log.LogInfo("Pause repaired via TryPause (inputLock was " + lockCount + ").");
-                }
-            }
-            catch (Exception e)
-            {
-                Log.LogWarning("Pause fallback failed: " + e.Message);
-            }
-        }
+        // ESC / pause repair lives in Sync/PauseFix.cs. It is driven by a Harmony
+        // postfix on MainActionButtonMonitor.Update rather than from here, so a
+        // throwing sync tick can never disable the pause key.
 
         /// <summary>
         /// Diagnostic-only helpers driven by environment variables (BCDM_DUMP / BCDM_TEST_CMD).
@@ -475,7 +428,8 @@ namespace Coop
         private void StartHost()
         {
             _host.Start(_port.Value);
-            SetStatus("房间已创建，等待对方加入", 3f);
+            SetStatus("房间已创建，最多 " + (NetHost.MaxClients + 1) + " 人（房主 + "
+                + NetHost.MaxClients + " 位加入者）", 4f);
         }
 
         private void StopHost()
@@ -556,7 +510,6 @@ namespace Coop
         private void DrawWindow(int id)
         {
             bool listening = _host != null && _host.Listening;
-            bool hostConnected = _host != null && _host.Connected;
             bool guestConnected = _guest != null && _guest.Connected;
             bool guestConnecting = _guest != null && _guest.Connecting;
 
@@ -567,12 +520,11 @@ namespace Coop
 
             // ---- role / state -------------------------------------------------
             GUILayout.BeginHorizontal();
-            if (hostConnected)
-                GUILayout.Label("● 房主 · 对方已连接", _ok);
-            else if (listening)
-                GUILayout.Label("● 房主 · 等待对方加入", _warn);
+            if (listening)
+                GUILayout.Label("● 房主 · " + (1 + _host.ClientCount) + "/"
+                    + (NetHost.MaxClients + 1) + " 人在线", _host.ClientCount > 0 ? _ok : _warn);
             else if (guestConnected)
-                GUILayout.Label("● 已加入房主", _ok);
+                GUILayout.Label("● 已加入房主 · 我是 #" + _guest.ClientId, _ok);
             else if (guestConnecting)
                 GUILayout.Label("● 正在连接…", _warn);
             else
@@ -605,6 +557,17 @@ namespace Coop
                     }
                     GUILayout.EndHorizontal();
                 }
+
+                GUILayout.Space(6);
+                GUILayout.Label("房间成员（" + (1 + _host.ClientCount) + "/"
+                    + (NetHost.MaxClients + 1) + "）：", _label);
+                GUILayout.Label("  #0  房主（我）  localhost", _dim);
+                var members = _host.GetClients();
+                for (int i = 0; i < members.Length; i++)
+                    GUILayout.Label("  #" + members[i].Id + "  " + members[i].Name
+                        + "  " + members[i].EndPoint, _dim);
+                if (_host.ClientCount >= NetHost.MaxClients)
+                    GUILayout.Label("  房间已满，新连接会被拒绝", _warn);
 
                 GUILayout.Space(6);
                 GUILayout.BeginHorizontal();
@@ -648,11 +611,11 @@ namespace Coop
             }
 
             // ---- counters ------------------------------------------------------
-            if (hostConnected || guestConnected)
+            if (listening || guestConnected)
             {
                 GUILayout.Space(6);
                 GUILayout.Label("----------------------------------------", _dim);
-                if (hostConnected)
+                if (listening)
                 {
                     GUILayout.Label("状态包 发出 " + _host.StatesSent + " · 指令 收到 " + CommandSync.Applied + " / 失败 " + CommandSync.Failed, _dim);
                     GUILayout.Label("操作同步 收到 " + ActionSync.Applied + " / 失败 " + ActionSync.Failed
@@ -679,8 +642,10 @@ namespace Coop
             }
 
             GUILayout.FlexibleSpace();
-            GUILayout.Label("房主选存档 → 双方进同一机库 → 只有房主能开始任务。\n"
-                + "飞行中各自视角/鼠标独立，点击与站台按钮实时同步。", _dim);
+            GUILayout.Label("最多 " + (NetHost.MaxClients + 1) + " 人：1 个房主 + "
+                + NetHost.MaxClients + " 位加入者，共用同一架飞机。\n"
+                + "房主选存档 → 所有人进同一机库 → 只有房主能开始任务。\n"
+                + "各自视角/鼠标/选中组员独立；ESC 本地暂停。", _dim);
 
             GUILayout.EndVertical();
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 22f));

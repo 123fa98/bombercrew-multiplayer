@@ -439,6 +439,15 @@
    "prefix": "int amt"
   },
   {
+   "file": "PauseFix.cs",
+   "line": 281,
+   "cls": "MainActionButtonMonitor",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_MainActionButtonMonitor_Update",
+   "prefix": ""
+  },
+  {
    "file": "SessionHooks.cs",
    "line": 55,
    "cls": "GameFlow",
@@ -494,12 +503,6 @@
    "field": "m_currentlySelectedCrewman"
   },
   {
-   "file": "CoopPlugin.cs",
-   "line": 363,
-   "cls": "ContextControl",
-   "field": "m_inputLockedCounter"
-  },
-  {
    "file": "ActionSync.cs",
    "line": 801,
    "cls": "MissionSpeedControls",
@@ -530,8 +533,14 @@
    "field": "isPressed"
   },
   {
+   "file": "PauseFix.cs",
+   "line": 171,
+   "cls": "ContextControl",
+   "field": "m_inputLockedCounter"
+  },
+  {
    "file": "SessionSync.cs",
-   "line": 256,
+   "line": 274,
    "cls": "StartScreen",
    "field": "m_gameModeEndless"
   },
@@ -599,56 +608,56 @@
  "methods": [
   {
    "file": "CoopPlugin.cs",
-   "line": 142,
+   "line": 150,
    "cls": "BombLoad",
    "method": "DropBombs",
    "sig": []
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 143,
+   "line": 151,
    "cls": "StationGunner",
    "method": "Focus",
    "sig": []
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 144,
+   "line": 152,
    "cls": "StationNavigator",
    "method": "SetCustomNavigationPoint",
    "sig": []
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 145,
+   "line": 153,
    "cls": "BomberState",
    "method": "TakeOff",
    "sig": []
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 147,
+   "line": 155,
    "cls": "MissionTarget",
    "method": "DamageGetPassthrough",
    "sig": []
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 148,
+   "line": 156,
    "cls": "FighterPlane",
    "method": "Damage",
    "sig": []
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 149,
+   "line": 157,
    "cls": "TaggableItem",
    "method": "SetTagComplete",
    "sig": []
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 152,
+   "line": 160,
    "cls": "BomberNavigation",
    "method": "SetNavigationPoint",
    "sig": [
@@ -657,7 +666,7 @@
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 155,
+   "line": 163,
    "cls": "SkillRefreshTimer.SkillTimer",
    "method": "Start",
    "sig": [
@@ -667,9 +676,16 @@
   },
   {
    "file": "CoopPlugin.cs",
-   "line": 157,
+   "line": 165,
    "cls": "SkillRefreshTimer.SkillTimer",
    "method": "FinishEarly",
+   "sig": []
+  },
+  {
+   "file": "CoopPlugin.cs",
+   "line": 167,
+   "cls": "MainActionButtonMonitor",
+   "method": "Update",
    "sig": []
   }
  ]

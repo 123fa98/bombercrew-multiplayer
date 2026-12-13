@@ -49,6 +49,21 @@ namespace Coop
             CoopPlugin plugin = CoopPlugin.Local;
             if (plugin == null || !plugin.IsHost) return;
 
+            byte[] payload = BuildFromScene();
+            if (payload == null) return;
+            plugin.SendSession(payload);       // broadcast: everyone follows a scene change
+            HostSent++;
+            CoopPlugin.Log.LogInfo("Session published: scene=" + SceneNameForLog());
+        }
+
+        /// <summary>
+        /// Build the current session snapshot WITHOUT sending it. Used for a late
+        /// joiner: only that one guest may receive it, because replaying a session
+        /// on guests already in flight would run LoadGame and pull them back to the
+        /// airbase. Returns null for transient/loading scenes.
+        /// </summary>
+        public static byte[] BuildFromScene()
+        {
             try
             {
                 string scene = "";
@@ -58,7 +73,7 @@ namespace Coop
                 // shims) must never be broadcast: they appear mid-transition and would
                 // otherwise be classified as "menu", yanking the guest back.
                 if (IsTransientScene(scene))
-                    return;
+                    return null;
 
                 byte phase = PHASE_MENU;
                 if (scene.Contains("Mission"))
@@ -96,15 +111,18 @@ namespace Coop
                 w.Str(saveJson ?? "");
                 w.Str(MissionRef ?? "");
 
-                plugin.SendSession(w.ToArray());
-                HostSent++;
-
-                CoopPlugin.Log.LogInfo("Session published: phase=" + phase + " mode=" + mode + " slot=" + slot + " scene=" + scene);
+                return w.ToArray();
             }
             catch (Exception e)
             {
-                CoopPlugin.Log.LogWarning("PublishFromScene failed: " + e.Message);
+                CoopPlugin.Log.LogWarning("BuildFromScene failed: " + e.Message);
+                return null;
             }
+        }
+
+        private static string SceneNameForLog()
+        {
+            try { return SceneManager.GetActiveScene().name; } catch { return "?"; }
         }
 
         // ------------------------------------------------------------------

@@ -1,5 +1,6 @@
 using System;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 
 namespace Coop.Net
@@ -24,6 +25,8 @@ namespace Coop.Net
         public string HostName = "";
         public string LastError = "";
         public int StatesReceived;
+        /// <summary>Id assigned by the host in MSG_WELCOME (0 before handshake).</summary>
+        public byte ClientId;
 
         public class InMsg
         {
@@ -78,8 +81,10 @@ namespace Coop.Net
                 Connecting = false;
                 CoopPlugin.Log.LogInfo("Connected to host " + HostIp + ":" + Port);
 
-                byte[] name = System.Text.Encoding.UTF8.GetBytes(Environment.UserName ?? "guest");
-                SendRaw(NetIo.Build(NetIo.MSG_HELLO, name));
+                var hello = new PayloadWriter();
+                hello.Byte(NetIo.PROTOCOL_VERSION);
+                hello.Str(Environment.UserName ?? "guest");
+                SendRaw(NetIo.Build(NetIo.MSG_HELLO, hello.ToArray()));
 
                 _recvThread = new Thread(RecvLoop) { IsBackground = true, Name = "CoopGuestRecv" };
                 _recvThread.Start();
@@ -115,7 +120,20 @@ namespace Coop.Net
                 }
                 else if (type == NetIo.MSG_WELCOME)
                 {
-                    try { HostName = System.Text.Encoding.UTF8.GetString(payload); } catch { }
+                    if (payload == null || payload.Length < 2 || payload[0] != NetIo.PROTOCOL_VERSION)
+                    {
+                        LastError = "协议版本不一致，请双方更新到同一版本";
+                        CoopPlugin.Log.LogWarning("Host rejected this client: protocol mismatch");
+                        break;
+                    }
+                    ClientId = payload[1];
+                    try { HostName = Encoding.UTF8.GetString(payload, 2, payload.Length - 2); } catch { }
+                }
+                else if (type == NetIo.MSG_BYE)
+                {
+                    try { LastError = Encoding.UTF8.GetString(payload); } catch { LastError = "主机拒绝了连接"; }
+                    CoopPlugin.Log.LogWarning("Host said bye: " + LastError);
+                    break;
                 }
                 else if (type == NetIo.MSG_PING)
                 {
