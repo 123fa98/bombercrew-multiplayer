@@ -60,6 +60,12 @@ namespace Coop
         public static int Applied;
         public static string LastSceneWarning = "";
 
+        // v1.0.1: never advertise a transient loading scene. StateSync.Apply drops
+        // any packet whose scene != its own, so a mid-transition name
+        // (RepoolingScene / AsyncLoadGameConstants) silently discarded an otherwise
+        // valid pose packet and spammed "Mission mismatch".
+        private static string _lastStableScene = "";
+
         private static FieldInfo FlightStateField
         {
             get
@@ -85,6 +91,10 @@ namespace Coop
 
             string scene = "";
             try { scene = SceneManager.GetActiveScene().name; } catch { }
+            if (SessionSync.IsTransientScene(scene))
+                scene = _lastStableScene;
+            else if (!string.IsNullOrEmpty(scene))
+                _lastStableScene = scene;
             w.Str(scene);
 
             GameObject bomber = CommandSync.Bomber();

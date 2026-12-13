@@ -1,4 +1,4 @@
-# 同步模型（v1.0.0 · 最多 4 人）
+# 同步模型（v1.0.1 · 最多 4 人）
 
 > **v1.0.0 多人规则**（在原有四条硬规则之上追加，所有模块同样遵守）
 >
@@ -16,11 +16,31 @@
 > 9. **房主恒定权威**：`IsHost = Listening`，与当前连接人数无关，最后一个客机掉线也不会
 >    把房主误判成跟随者。
 >
-> ESC 暂停仍是**本地**行为（表格最后一行不变），但 v1.0 重写了它的修复：
-> `Sync/PauseFix.cs` 以 Harmony Postfix 挂在 `MainActionButtonMonitor.Update`，
-> 同时接受 Unity `Escape` 与 Rewired `Start`，只按 `GameFlow.IsPaused()` 判定成败，
-> 主动清掉卡住的 `m_inputLockedCounter` 与残留弹窗，并在暂停中按 ESC 时兜底关闭暂停菜单。
-> 不直接调用 `SetPaused(true)`——那会造出"冻住但没菜单"的死局。
+> **v1.0.1 会话 / 暂停规则**（在 1–9 之上追加，起因见 `docs/HANG-DIAGNOSIS.md`）
+>
+> 10. **会话快照必须幂等**：`SessionSync.Apply` 按 `(phase, mode, slot, missionRef)`
+>     去重，内容相同的快照直接丢弃。同一份 `phase=2` 以前会在新客机加入、
+>     `OnLevelWasLoaded`、0.5 s 轮询时被投递多次，每次都重启加载链。
+> 11. **客机已在任务中绝不重进场景**：`PHASE_MISSION` 在
+>     `IsInMissionScene() || IsLoading()` 时直接跳过；仅当客机完全不在流程里
+>     才补一次 `ApplyAirbase`，随后**只做一次** `GoToMission`。
+>     `LoadGame` + `GoToMission` 同帧背靠背会启动两条 `LoadLevel` 协程，被
+>     `m_isLoadingLevel` 串行化后拖出整条加载中转场景链。
+> 12. **暂停以「菜单可见且 `IsPaused()`」为准，且持续守护**：
+>     `GameFlow.LoadLevelBase` 末尾无条件 `SetPaused(false)`，其
+>     `WaitForSecondsRealtime` 协程在 `timeScale=0` 下仍运行，会在菜单还留在屏幕上时
+>     悄悄把游戏恢复。v1.0.0 的 `PauseFix` 把「菜单已显示」误判为成功，主动放弃修复。
+>     v1.0.1 改为每帧检查：菜单 active 且 `!IsPaused()` → 补 `SetPaused(true)`；
+>     玩家按 ESC 关闭时抑制守护 0.6 s，避免把正常恢复又冻回去。
+>     **仍不冻结没有菜单的游戏**（不会造出"冻住但没菜单"的死局）。
+>
+> ESC 暂停仍是**本地**行为。`Sync/PauseFix.cs` 以 Harmony Postfix 挂在
+> `MainActionButtonMonitor.Update`，同时接受 Unity `Escape` 与 Rewired `Start`，
+> 只按 `GameFlow.IsPaused()` 判定成败，并清理卡住的输入锁与残留弹窗。
+>
+> `StateSync.Build()` 现在也过滤中转场景名（复用 `SessionSync.IsTransientScene`），
+> 加载期间不再把 `RepoolingScene` / `AsyncLoadGameConstants` 当成权威场景广播；
+> `CommandSync.BeginClickCapture` 在 `GameFlow.IsLoading()` 期间不捕获点击。
 
 两个（最多四个）游戏实例各跑一份完整模拟，没有任何一方拥有"服务器权威"的物理世界。
 所以同步不是"传世界"，而是**把每类状态映射到它最合适的通道**。这份文档把

@@ -40,6 +40,20 @@ namespace Coop
         public static int Slot = -1;
         public static string MissionRef = "";
 
+        // v1.0.1: a snapshot used to be re-applied on EVERY delivery (new join,
+        // OnLevelWasLoaded, 0.5 s poll). PHASE_MISSION then ran LoadGame +
+        // GoToMission back-to-back, dragging the guest out of a running mission
+        // into a full reload loop. Remember the last applied state and ignore
+        // byte-identical snapshots. Note: scene name is deliberately NOT part of
+        // the key - only the semantic session state matters.
+        private static bool _hasApplied;
+        private static byte _lastPhase = 255;
+        private static byte _lastMode = 255;
+        private static int _lastSlot = -999;
+        private static string _lastMissionRef = "\x00init\x00";
+        public static int DuplicateIgnored;
+        public static int MissionSkipped;
+
         // ------------------------------------------------------------------
         // host: publish current scene state
         // ------------------------------------------------------------------
@@ -149,7 +163,24 @@ namespace Coop
                 Slot = slot;
                 MissionRef = missionRef;
 
-                // Guard: only apply once per distinct state, to avoid reload loops.
+                // v1.0.1: this guard used to be a comment only. Without it every
+                // redundant phase=2 snapshot restarted a full level load.
+                if (_hasApplied
+                    && _lastPhase == phase && _lastMode == mode
+                    && _lastSlot == slot && _lastMissionRef == (missionRef ?? ""))
+                {
+                    DuplicateIgnored++;
+                    if (DuplicateIgnored <= 3)
+                        CoopPlugin.Log.LogInfo("Session ignored (duplicate phase=" + phase
+                            + " slot=" + slot + " missionRef=" + (missionRef ?? "") + ")");
+                    return;
+                }
+                _hasApplied = true;
+                _lastPhase = phase;
+                _lastMode = mode;
+                _lastSlot = slot;
+                _lastMissionRef = missionRef ?? "";
+
                 CoopPlugin.Log.LogInfo("Session received: phase=" + phase + " mode=" + mode + " slot=" + slot);
 
                 SessionFollow.Run(() =>
@@ -163,7 +194,21 @@ namespace Coop
                             ApplyAirbase(mode, slot, prefix, saveJson);
                             break;
                         case PHASE_MISSION:
-                            ApplyAirbase(mode, slot, prefix, saveJson);
+                            // v1.0.1: NEVER pull a guest that is already in the
+                            // mission back through the airbase. LoadGame +
+                            // GoToMission used to start two LoadLevel coroutines
+                            // in one frame; GameFlow serialises them with
+                            // m_isLoadingLevel, and each one ends with
+                            // SetPaused(false) - which also broke ESC pause.
+                            if (IsInMissionScene() || IsLoading())
+                            {
+                                MissionSkipped++;
+                                if (MissionSkipped <= 3)
+                                    CoopPlugin.Log.LogInfo("Session phase=2 skipped (guest already in mission / level loading).");
+                                break;
+                            }
+                            if (!IsInAirbaseScene())
+                                ApplyAirbase(mode, slot, prefix, saveJson);
                             ApplyMission(mode, missionRef);
                             break;
                     }
@@ -315,6 +360,18 @@ namespace Coop
             {
                 string s = SceneManager.GetActiveScene().name;
                 return s.Contains("Airbase") || s.Contains("Hangar");
+            }
+            catch { return false; }
+        }
+
+        /// <summary>True while GameFlow's LoadLevel coroutine owns the scene.
+        /// Starting another load while this is true creates the reload loop.</summary>
+        public static bool IsLoading()
+        {
+            try
+            {
+                var g = Singleton<GameFlow>.Instance;
+                return g != null && g.IsLoading();
             }
             catch { return false; }
         }

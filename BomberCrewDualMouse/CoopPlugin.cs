@@ -22,7 +22,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.0.1";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -149,11 +149,11 @@ namespace Coop
                 Log.LogInfo("Harmony patched " + patched + " game methods.");
                 VerifyPatch(typeof(BombLoad), "DropBombs");
                 VerifyPatch(typeof(StationGunner), "Focus");
-                VerifyPatch(typeof(StationNavigator), "SetCustomNavigationPoint");
+                VerifyPatch(typeof(StationNavigator), "SetCustomNavigationPoint", typeof(Vector3));
                 VerifyPatch(typeof(BomberState), "TakeOff");
                 // v0.8 combat / mission sync hooks
-                VerifyPatch(typeof(MissionTarget), "DamageGetPassthrough");
-                VerifyPatch(typeof(FighterPlane), "Damage");
+                VerifyPatch(typeof(MissionTarget), "DamageGetPassthrough", typeof(float), typeof(DamageSource));
+                VerifyPatch(typeof(FighterPlane), "Damage", typeof(float), typeof(object));
                 VerifyPatch(typeof(TaggableItem), "SetTagComplete");
                 // BomberNavigation has two SetNavigationPoint overloads: name-only
                 // lookup is ambiguous, so ask for the exact signature.
@@ -639,6 +639,9 @@ namespace Coop
                     GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
                         + " · 对账 " + AbilitySync.StatesIn, _dim);
                 }
+                GUILayout.Label("会话 去重 " + SessionSync.DuplicateIgnored
+                    + " · 任务跟随跳过 " + SessionSync.MissionSkipped
+                    + " · 暂停守护 " + PauseFix.GuardFixes, _dim);
             }
 
             GUILayout.FlexibleSpace();
@@ -724,14 +727,13 @@ namespace Coop
             StateSync.LastSceneWarning = "";
             // New scene: every object binding cached for the old mission is gone.
             CombatSync.ResetCache();
-            // Host: broadcast the new scene immediately (faster than the 0.5s poll).
+            // Host: publish immediately, but ONLY if the session state really
+            // changed. v1.0.0 forced the change detector here, which emitted a
+            // redundant phase=2 snapshot on every intermediate scene load and
+            // restarted the guest's level load chain.
             try
             {
-                if (IsHost)
-                {
-                    _lastSessionScene = "\x00force\x00"; // force change detection
-                    PollAndPublishSession();
-                }
+                if (IsHost) PollAndPublishSession();
             }
             catch { }
         }

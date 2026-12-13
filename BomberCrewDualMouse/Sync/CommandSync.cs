@@ -135,6 +135,11 @@ namespace Coop
             CoopPlugin plugin = CoopPlugin.Local;
             if (plugin == null || !plugin.IsOnline) return;
 
+            // v1.0.1: while a level is loading the peer's station panels do not
+            // exist yet. Capturing/replaying clicks in that window only produces
+            // "Remote target not found" path failures and ghost actions.
+            if (SessionSync.IsLoading()) return;
+
             GameObject bomber = Bomber();
             if (bomber == null) return;                             // not in a mission yet
 

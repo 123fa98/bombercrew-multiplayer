@@ -386,7 +386,7 @@
   },
   {
    "file": "CommandSync.cs",
-   "line": 379,
+   "line": 384,
    "cls": "tk2dUIItem",
    "method": "Release",
    "sig": [],
@@ -440,7 +440,7 @@
   },
   {
    "file": "PauseFix.cs",
-   "line": 281,
+   "line": 372,
    "cls": "MainActionButtonMonitor",
    "method": "Update",
    "sig": [],
@@ -516,67 +516,67 @@
   },
   {
    "file": "CommandSync.cs",
-   "line": 242,
+   "line": 247,
    "cls": "NavigatorStationPanel",
    "field": "m_directionMarkerButton"
   },
   {
    "file": "CommandSync.cs",
-   "line": 243,
+   "line": 248,
    "cls": "NavigatorStationPanel",
    "field": "m_clearMarkerButton"
   },
   {
    "file": "CommandSync.cs",
-   "line": 353,
+   "line": 358,
    "cls": "tk2dUIItem",
    "field": "isPressed"
   },
   {
    "file": "PauseFix.cs",
-   "line": 171,
+   "line": 203,
    "cls": "ContextControl",
    "field": "m_inputLockedCounter"
   },
   {
    "file": "SessionSync.cs",
-   "line": 274,
+   "line": 319,
    "cls": "StartScreen",
    "field": "m_gameModeEndless"
   },
   {
    "file": "StateSync.cs",
-   "line": 70,
+   "line": 76,
    "cls": "BomberState",
    "field": "m_currentFlightState"
   },
   {
    "file": "StateSync.cs",
-   "line": 466,
+   "line": 476,
    "cls": "BomberFlightPhysicsModel",
    "field": "m_landingMesh"
   },
   {
    "file": "StateSync.cs",
-   "line": 627,
+   "line": 637,
    "cls": "BomberCamera",
    "field": "m_xRotation"
   },
   {
    "file": "StateSync.cs",
-   "line": 628,
+   "line": 638,
    "cls": "BomberCamera",
    "field": "m_lastXRotationExternal"
   },
   {
    "file": "StateSync.cs",
-   "line": 629,
+   "line": 639,
    "cls": "BomberCamera",
    "field": "m_lastBomberXRotation"
   },
   {
    "file": "StateSync.cs",
-   "line": 667,
+   "line": 677,
    "cls": "BomberCamera",
    "field": "m_trackingCamera"
   },
@@ -625,7 +625,9 @@
    "line": 152,
    "cls": "StationNavigator",
    "method": "SetCustomNavigationPoint",
-   "sig": []
+   "sig": [
+    "Vector3"
+   ]
   },
   {
    "file": "CoopPlugin.cs",
@@ -639,14 +641,20 @@
    "line": 155,
    "cls": "MissionTarget",
    "method": "DamageGetPassthrough",
-   "sig": []
+   "sig": [
+    "float",
+    "DamageSource"
+   ]
   },
   {
    "file": "CoopPlugin.cs",
    "line": 156,
    "cls": "FighterPlane",
    "method": "Damage",
-   "sig": []
+   "sig": [
+    "float",
+    "object"
+   ]
   },
   {
    "file": "CoopPlugin.cs",

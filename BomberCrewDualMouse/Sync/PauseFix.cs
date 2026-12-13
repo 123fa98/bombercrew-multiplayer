@@ -30,10 +30,15 @@ namespace Coop
     ///
     /// This version runs as a postfix on MainActionButtonMonitor.Update (same frame,
     /// same input source as the game), accepts both Unity Escape and the Rewired
-    /// Start action, and judges success ONLY by GameFlow.IsPaused(). It never calls
-    /// SetPaused(true) on its own, because InMissionPauseMenu.OnEnable does that
-    /// (and OnDisable unpauses) - forcing timeScale=0 without a menu would trap the
-    /// player in a frozen, menu-less game.
+    /// Start action, and judges success ONLY by GameFlow.IsPaused().
+    ///
+    /// v1.0.1: "the menu is visible" is NOT proof of a pause. GameFlow.LoadLevelBase
+    /// ends every level load with SetPaused(false); that coroutine uses
+    /// WaitForSecondsRealtime so it keeps running at timeScale=0 and can silently
+    /// un-pause the game behind a still-visible pause menu. GuardPause() therefore
+    /// re-applies SetPaused(true) whenever the menu is active but IsPaused() is
+    /// false, and the ESC/close path suppresses the guard for 0.6 s so a real
+    /// resume is not re-paused. We still never freeze the game WITHOUT a menu.
     /// </summary>
     internal static class PauseFix
     {
@@ -46,6 +51,18 @@ namespace Coop
         private static int _verifyPending;    // frames until we check it worked
         private static int _attempts;
         private static int _logCount;
+
+        // v1.0.1 pause guard: the pause menu can be visible while the game keeps
+        // running. GameFlow.LoadLevelBase ends every level load with SetPaused(false)
+        // and that coroutine uses WaitForSecondsRealtime, so it keeps running even
+        // at timeScale=0 and silently un-pauses the game behind the visible menu.
+        private static float _suppressGuardUntil;
+        private static float _nextMenuScan;
+        private static InMissionPauseMenu _menu;
+        private static int _guardFixes;
+
+        /// <summary>How many times the freeze had to be restored (F8 / logs).</summary>
+        public static int GuardFixes { get { return _guardFixes; } }
 
         /// <summary>Called once per frame, right after the game's own button monitor.</summary>
         public static void OnFrame()
@@ -80,6 +97,10 @@ namespace Coop
                     {
                         _closePending = 2;       // give the pause menu's own listener a chance
                         _openPending = 0;
+                        // The player is CLOSING the menu. Suppress the pause guard
+                        // long enough for OnDisable -> SetPaused(false) to land, or
+                        // we would instantly re-pause a game they just resumed.
+                        _suppressGuardUntil = now + 0.6f;
                     }
                     else
                     {
@@ -93,6 +114,7 @@ namespace Coop
                 if (_openPending > 0 && --_openPending == 0) ForcePause();
                 if (_closePending > 0 && --_closePending == 0) ForceResume();
                 if (_verifyPending > 0 && --_verifyPending == 0) VerifyPause();
+                GuardPause();
             }
             catch (Exception e)
             {
@@ -157,7 +179,17 @@ namespace Coop
 
         private static void ForcePause()
         {
-            if (IsPaused() || IsPauseMenuShown()) return;   // native path succeeded
+            if (IsPaused()) return;   // native path succeeded
+
+            // v1.0.0 bug: IsPauseMenuShown() was treated as success. If the menu
+            // is visible but timeScale is still 1 (a background level load called
+            // SetPaused(false)), we must restore the freeze, NOT declare victory.
+            if (IsPauseMenuShown())
+            {
+                ApplyPause(true);
+                _verifyPending = 4;
+                return;
+            }
 
             _attempts++;
             string detail = "";
@@ -220,9 +252,17 @@ namespace Coop
 
         private static void VerifyPause()
         {
-            if (IsPaused() || IsPauseMenuShown())
+            if (IsPaused())
             {
-                Info("ESC pause confirmed (GameFlow.IsPaused=" + IsPaused() + ").");
+                Info("ESC pause confirmed (GameFlow.IsPaused=True, timeScale=" + Time.timeScale + ").");
+                return;
+            }
+            if (IsPauseMenuShown())
+            {
+                // Menu is visible but the game is still running. Do NOT call this
+                // success (v1.0.0 did); restore the freeze and keep verifying.
+                ApplyPause(true);
+                _verifyPending = 4;
                 return;
             }
             if (_attempts >= 2)
@@ -243,6 +283,7 @@ namespace Coop
 
         private static void ForceResume()
         {
+            _suppressGuardUntil = Time.unscaledTime + 0.6f;
             if (!IsPaused() || !IsPauseMenuShown()) return;   // game already handled it
             try
             {
@@ -254,6 +295,56 @@ namespace Coop
             catch (Exception e)
             {
                 Warn("resume repair failed: " + e.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // v1.0.1: keep the game frozen for as long as the pause menu is visible
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Every frame (postfix on MainActionButtonMonitor.Update, which still runs
+        /// at timeScale=0) verify that a visible pause menu really froze the game.
+        /// GameFlow.LoadLevelBase calls SetPaused(false) at the end of each level
+        /// load; because it uses WaitForSecondsRealtime, that coroutine completes
+        /// even while paused and silently sets timeScale back to 1, leaving the
+        /// menu on screen with the simulation still running.
+        /// </summary>
+        private static void GuardPause()
+        {
+            if (Time.unscaledTime < _suppressGuardUntil) return;
+
+            // Cheap pre-filter: no popup at all -> no pause menu to guard.
+            if (!AnyPopup()) { _menu = null; return; }
+
+            if (_menu == null || !_menu.isActiveAndEnabled)
+            {
+                if (Time.unscaledTime < _nextMenuScan) return;
+                _nextMenuScan = Time.unscaledTime + 0.15f;
+                try { _menu = UnityEngine.Object.FindObjectOfType<InMissionPauseMenu>(); }
+                catch { _menu = null; }
+                if (_menu == null || !_menu.isActiveAndEnabled) return;
+            }
+
+            if (IsPaused()) return;
+            ApplyPause(false);
+        }
+
+        /// <summary>Restore GameFlow's paused flag (and timeScale=0). Idempotent.</summary>
+        private static void ApplyPause(bool forceLog)
+        {
+            try
+            {
+                float before = Time.timeScale;
+                Singleton<GameFlow>.Instance.SetPaused(true);
+                _guardFixes++;
+                if (forceLog || _guardFixes <= 3)
+                    Info("restored pause (menu visible but running): timeScale "
+                        + before + " -> " + Time.timeScale);
+            }
+            catch (Exception e)
+            {
+                Warn("SetPaused(true) failed: " + e.Message);
             }
         }
 

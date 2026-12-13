@@ -1,5 +1,20 @@
-# Bomber Crew 联机 Mod v1.0.0（最多 4 人 · 独立视角 · 全程联机）
+# Bomber Crew 联机 Mod v1.0.1（最多 4 人 · 独立视角 · 全程联机）
 
+> **v1.0.1 更新（2026-12-13）— 修「开始任务后客户端卡死 / ESC 不冻结游戏」**
+>
+> - **会话快照幂等**：`SessionSync.Apply` 按 `(phase, mode, slot, missionRef)` 去重；
+>   `OnLevelWasLoaded` 不再强制绕过变化检测。同一份 `phase=2` 不再被重复投递。
+> - **不再双重加载场景**：`PHASE_MISSION` 在客机已在任务中 / 正在加载时直接跳过，
+>   去掉无条件的 `LoadGame(slot)` 前置。以前一次快照会启动 `LoadGame` + `GoToMission`
+>   两条加载协程，把客机反复拉回机库 → 加载中转场景循环 → 界面无响应。
+> - **ESC 现在真的冻结游戏**：`GameFlow.LoadLevelBase` 末尾的 `SetPaused(false)` 会在
+>   暂停菜单仍可见时把 `timeScale` 拉回 1（加载协程用 `WaitForSecondsRealtime`，
+>   在 `timeScale=0` 下照跑）。`PauseFix` 不再把「菜单已显示」当成成功，改为每帧守护：
+>   菜单可见但 `!IsPaused()` 就补 `SetPaused(true)`；关闭菜单时抑制守护 0.6 s。
+> - 状态包过滤中转场景名；加载期间不捕获点击；修掉 3 条误导性的 `Patch check not found`。
+> - F8 新增 `会话 去重 / 任务跟随跳过 / 暂停守护` 三个计数，便于实机核对。
+> - 排查全过程与源码级根因见 `docs/HANG-DIAGNOSIS.md`。协议仍是 v2，**与 v1.0.0 兼容**。
+>
 > **v1.0.0 更新（2026-12-13）**
 >
 > - **最多 4 人同时联机**：1 个房主 + 3 位加入者，共用同一架飞机。房主把本地操作广播给
