@@ -3,14 +3,14 @@
 
   <PropertyGroup>
     <TargetFramework>net35</TargetFramework>
-    <AssemblyName>BomberCrewDualMouse</AssemblyName>
-    <RootNamespace>DualMouse</RootNamespace>
+    <AssemblyName>BomberCrewMultiplayer</AssemblyName>
+    <RootNamespace>BomberCrewMultiplayer</RootNamespace>
     <LangVersion>latest</LangVersion>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>none</DebugType>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="DualMouseState.cs" />
+    <Compile Include="DispatchState.cs" />
     <Compile Include="Patches.cs" />
     <Compile Include="ClickRouter.cs" />
     <Compile Include="CoopPlugin.cs" />

@@ -1,7 +1,6 @@
 using System;
 using System.Reflection;
 using BomberCrewCommon;
-using DualMouse;
 using HarmonyLib;
 using UnityEngine;
 
@@ -114,8 +113,8 @@ namespace Coop
             FieldInfo field = CcSelectedField;
             try
             {
-                DualMouseState.DispatchingP2 = true;
-                DualMouseState.P2UnityPos = unityPos;
+                DispatchState.DispatchingP2 = true;
+                DispatchState.P2UnityPos = unityPos;
 
                 if (field != null)
                 {
@@ -136,7 +135,7 @@ namespace Coop
                 {
                     try { field.SetValue(cc, saved); } catch { }
                 }
-                DualMouseState.DispatchingP2 = false;
+                DispatchState.DispatchingP2 = false;
             }
         }
 

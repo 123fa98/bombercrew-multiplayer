@@ -2,7 +2,6 @@ using System;
 using System.Reflection;
 using BomberCrewCommon;
 using Coop.Net;
-using DualMouse;
 using HarmonyLib;
 using UnityEngine;
 

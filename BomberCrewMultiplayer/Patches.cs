@@ -1,22 +1,22 @@
 using HarmonyLib;
 using UnityEngine;
 
-namespace DualMouse
+namespace Coop
 {
     /// <summary>
     /// The game reads "where is the pointer" through UISelector.GetScreenPosition()
     /// (mouse mode => Input.mousePosition). WalkableArea.OnClickToWalk and others
-    /// use it to convert the click into a world-space ray. While dispatching
-    /// player 2's synthetic click we return player 2's cursor position instead,
-    /// so both players' clicks act at their own cursor.
+    /// use it to convert the click into a world-space ray. While dispatching a
+    /// remote player's synthetic click we return that player's cursor position
+    /// instead, so both players' clicks act at their own cursor.
     /// </summary>
     [HarmonyPatch(typeof(UISelector), "GetScreenPosition")]
     internal static class UISelector_GetScreenPosition_Patch
     {
         static void Postfix(ref Vector2 __result)
         {
-            if (DualMouseState.DispatchingP2)
-                __result = DualMouseState.P2UnityPos;
+            if (DispatchState.DispatchingP2)
+                __result = DispatchState.P2UnityPos;
         }
     }
 }
