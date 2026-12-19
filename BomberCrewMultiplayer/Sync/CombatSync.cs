@@ -54,6 +54,9 @@ namespace Coop
 
         // ---------------- counters (F8 panel) ----------------
         public static int DmgOut, DmgIn, WorldIn, TagOut, TagIn, NavOut, NavIn, ObjIn, Failures;
+        // v1.3.14 diagnostics (F8): fighter-hit routing (see OnFighterDamage) + target count
+        public static int FighterHitOut, FighterHitDropped, FighterHitGhost, FighterHitLocal;
+        public static int TargetListCount { get { try { return _targetList.Count; } catch { return 0; } } }
 
         private const byte FLAG_DESTROYED = 1;
         private const byte FLAG_TAGGED = 2;
@@ -79,9 +82,8 @@ namespace Coop
 
         private static readonly Dictionary<Type, FieldInfo> _tagFields = new Dictionary<Type, FieldInfo>();
         private static readonly Dictionary<Type, FieldInfo> _startHpFields = new Dictionary<Type, FieldInfo>();
+        private static readonly Dictionary<Type, FieldInfo> _startHpFields2 = new Dictionary<Type, FieldInfo>();
         private static readonly Dictionary<Type, FieldInfo> _destroyedFields = new Dictionary<Type, FieldInfo>();
-        private static FieldInfo _navPointField;
-        private static bool _navFieldResolved;
 
         private const BindingFlags AnyInstance =
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -189,7 +191,36 @@ namespace Coop
                 }
             }
             catch { }
+            // v1.3.11: BombBoat / FriendlyBoat call it m_startingHealth
+            try
+            {
+                FieldInfo f2 = FieldOf(_startHpFields2, d.GetType(), "m_startingHealth");
+                if (f2 != null)
+                {
+                    object v2 = f2.GetValue(d);
+                    if (v2 is float && (float)v2 > 0f) return (float)v2;
+                }
+            }
+            catch { }
             return 1f;
+        }
+
+        /// <summary>v1.3.11: non-null DamageSource for applying target damage.
+        /// MissionTarget/MissionTargetDam ignore it, but BombBoat/FriendlyBoat call
+        /// DamageEffects.DoDamageEffect(collider, ds, amt) which dereferences ds ->
+        /// passing null threw before health was reduced. Shape None makes
+        /// DoDamageEffect return immediately (no hit effect requested).</summary>
+        private static DamageSource TargetDamageSource(Damageable d)
+        {
+            var ds = new DamageSource();
+            try
+            {
+                ds.m_damageShapeEffect = DamageSource.DamageShape.None;
+                ds.m_damageType = DamageSource.DamageType.Impact;
+                if (d != null) ds.m_position = d.transform.position;
+            }
+            catch { }
+            return ds;
         }
 
         private static bool IsDestroyedFlag(Damageable d)
@@ -264,6 +295,25 @@ namespace Coop
                 MissionTargetDam[] dams = UnityEngine.Object.FindObjectsOfType<MissionTargetDam>();
                 if (dams != null)
                     for (int i = 0; i < dams.Length; i++) AddTarget(dams[i]);
+            }
+            catch { }
+
+            // v1.3.11: mission boats (escort objectives) are SmoothDamageable targets
+            // too - they were not part of the target registry, so bomb / enemy damage
+            // to a boat on one machine never reached the other (and the boat's
+            // destruction triggers / objective state diverged).
+            try
+            {
+                BombBoat[] boats = UnityEngine.Object.FindObjectsOfType<BombBoat>();
+                if (boats != null)
+                    for (int i = 0; i < boats.Length; i++) AddTarget(boats[i]);
+            }
+            catch { }
+            try
+            {
+                FriendlyBoat[] fboats = UnityEngine.Object.FindObjectsOfType<FriendlyBoat>();
+                if (fboats != null)
+                    for (int i = 0; i < fboats.Length; i++) AddTarget(fboats[i]);
             }
             catch { }
 
@@ -342,6 +392,66 @@ namespace Coop
             return null;
         }
 
+        // ------------------------------------------------------------------
+        // v1.3.7: position-aware fighter identity
+        //
+        // The (wing index, fighter index) key only means the same aircraft while both
+        // machines spawned the same waves in the same order. After a late join / a
+        // wave mismatch the key points at another plane, so fighter damage could hit
+        // the wrong fighter (or be dropped). From v1.3.7 the sender includes each
+        // fighter's bomber-local position; the receiver picks the nearest fighter
+        // within ~35 units (the two copies of one fighter are within a few units
+        // thanks to the 10 Hz position sync; wingmen are ~50 apart). If nothing is
+        // that close the fighter does not exist on this machine -> skip (do NOT
+        // guess by key). Older senders (no positions) keep the old key lookup.
+        // ------------------------------------------------------------------
+
+        private const float FighterPosTolerance = 35f;
+
+        private static bool TryFighterPos(FighterPlane fp, out float lx, out float ly, out float lz)
+        {
+            lx = 0f; ly = 0f; lz = 0f;
+            try
+            {
+                GameObject bomber = CommandSync.Bomber();
+                if (bomber == null || fp == null) return false;
+                Vector3 l = bomber.transform.InverseTransformPoint(fp.transform.position);
+                lx = l.x; ly = l.y; lz = l.z;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static FighterPlane ResolveFighterAt(ushort key, bool hasPos, float lx, float ly, float lz)
+        {
+            if (hasPos)
+            {
+                try
+                {
+                    GameObject bomber = CommandSync.Bomber();
+                    if (bomber == null) return null;
+                    Vector3 world = bomber.transform.TransformPoint(new Vector3(lx, ly, lz));
+                    float tol2 = FighterPosTolerance * FighterPosTolerance;
+                    FighterPlane best = null;
+                    float bestD = tol2;
+                    for (int pass = 0; pass < 2 && best == null; pass++)
+                    {
+                        for (int i = 0; i < _fighterList.Count; i++)
+                        {
+                            FighterPlane f = _fighterList[i];
+                            if (f == null) continue;
+                            float d = (f.transform.position - world).sqrMagnitude;
+                            if (d < bestD) { bestD = d; best = f; }
+                        }
+                        if (best == null) { try { RefreshCache(true); } catch { } }
+                    }
+                    return best;   // null = not on this machine -> skip the entry
+                }
+                catch { return null; }
+            }
+            return ResolveFighter(key);
+        }
+
         private static BomberNavigation GetNav()
         {
             try
@@ -367,17 +477,57 @@ namespace Coop
             _dmgTargets[id] = sum + amount;
         }
 
-        public static void CaptureFighterDamage(FighterPlane fp, float amount)
+        /// <summary>
+        /// v1.3.10: FighterPlane.Damage prefix. Returns true when the local hit may
+        /// be applied (and captured), false when it must be dropped.
+        ///
+        /// Gunfire is simulated on BOTH machines when the turret has a crewman
+        /// seated (StationGunner.Update auto-aims and fires; ApplyGuns skips a
+        /// manned turret so it does not fight the local AI). Both machines' gunners
+        /// fired real shots, each applied locally and reported to the other ->
+        /// fighters took ~2x gun damage (same for spitfire support and collisions).
+        /// Now the HOST's simulation is the only one that settles fighter damage:
+        ///   * host: apply locally + report (KIND_DAMAGE, v1.3.7 position-tagged);
+        ///   * guest: swallow its local hit and never report it; the host's damage
+        ///     arrives through KIND_DAMAGE (10 Hz) / KIND_WORLD (4 Hz);
+        ///     fail open (local single-player behaviour) when the host has been
+        ///     silent for >3 s or we are not connected.
+        /// Damage applied from a peer packet runs under _suppress/Applying -> allowed.
+        /// </summary>
+        public static bool OnFighterDamage(FighterPlane fp, float amount)
         {
-            if (_suppress || ActionSync.Applying || fp == null || amount <= 0f) return;
-            if (Plugin() == null) return;
+            if (_suppress || ActionSync.Applying) return true;
+            if (fp == null || amount <= 0f) return true;
+
+            CoopPlugin plugin = Plugin();
+            if (plugin == null) return true;            // offline / disconnected: local settlement
+
+            if (!plugin.IsHost)
+            {
+                // v1.3.10: guest never reports fighter damage (host authoritative).
+                // Fighters confirmed by the host's enemy snapshot are settled by the
+                // host only -> swallow the local hit (fail open if the host is silent).
+                // "Ghost" fighters (guest-only waves, not in the host's world) can
+                // still be shot down locally so they are not immortal.
+                if (StateSync.IsHostFighter(fp))
+                {
+                    bool failOpen = UnitSync.SinceHostPacket > 3f;
+                    if (failOpen) FighterHitLocal++;
+                    else FighterHitDropped++;
+                    return failOpen;
+                }
+                FighterHitGhost++;
+                return true;
+            }
 
             ushort key = StateSync.FighterKey(fp);
-            if (key == 0xFFFF) return;              // not registered yet; the snapshot covers it
+            if (key == 0xFFFF) return true;             // not registered yet; the snapshot covers it
 
             float sum;
             _dmgFighters.TryGetValue(key, out sum);
             _dmgFighters[key] = sum + amount;
+            FighterHitOut++;
+            return true;
         }
 
         public static void CaptureTag(TaggableItem item, bool complete)
@@ -402,11 +552,16 @@ namespace Coop
             if (fp != null)
             {
                 // Fighters are spawned at runtime: their hierarchy path is not
-                // comparable, the wing/index key is.
+                // comparable, the wing/index key is. v1.3.7: also carry the
+                // bomber-local position so the receiver can match by proximity when
+                // the wing indices differ (late join / wave mismatch).
                 ushort key = StateSync.FighterKey(fp);
                 if (key == 0xFFFF) return;
                 w.Byte(1);
                 w.UShort(key);
+                bool ok = TryFighterPos(fp, out float tlx, out float tly, out float tlz);
+                w.Byte(ok ? (byte)1 : (byte)0);
+                w.Float(tlx); w.Float(tly); w.Float(tlz);
             }
             else
             {
@@ -524,6 +679,21 @@ namespace Coop
                 _dmgFighters.Remove(key);
             }
 
+            // v1.3.7: trailing positions for those fighters (absence = older sender).
+            // [byte nF][per: ushort key, byte ok, float lx, ly, lz]
+            w.Byte((byte)nF);
+            for (int i = 0; i < nF; i++)
+            {
+                ushort key = fighterKeys[i];
+                FighterPlane fp = null;
+                try { fp = ResolveFighter(key); } catch { }
+                bool ok = false; float lx = 0f, ly = 0f, lz = 0f;
+                if (fp != null) ok = TryFighterPos(fp, out lx, out ly, out lz);
+                w.UShort(key);
+                w.Byte(ok ? (byte)1 : (byte)0);
+                w.Float(lx); w.Float(ly); w.Float(lz);
+            }
+
             plugin.SendCommand(w.ToArray());
             DmgOut++;
         }
@@ -580,6 +750,27 @@ namespace Coop
                 w.Byte(dead ? FLAG_DESTROYED : (byte)0);
             }
 
+            // v1.3.7: trailing fighter positions (same order/keys as the entries above)
+            w.Byte((byte)nF);
+            for (int i = 0; i < nF; i++)
+            {
+                FighterPlane fp = _fighterList[i];
+                ushort key = 0xFFFF;
+                bool ok = false; float lx = 0f, ly = 0f, lz = 0f;
+                try
+                {
+                    if (fp != null)
+                    {
+                        key = StateSync.FighterKey(fp);
+                        ok = TryFighterPos(fp, out lx, out ly, out lz);
+                    }
+                }
+                catch { }
+                w.UShort(key);
+                w.Byte(ok ? (byte)1 : (byte)0);
+                w.Float(lx); w.Float(ly); w.Float(lz);
+            }
+
             plugin.SendCommand(w.ToArray());
         }
 
@@ -631,17 +822,56 @@ namespace Coop
                 Damageable d = ResolveTarget(id);
                 if (d == null || amount <= 0f) continue;
 
-                try { d.DamageGetPassthrough(amount, null); DmgIn++; }
+                // v1.3.11: non-null DamageSource (BombBoat/FriendlyBoat dereference it)
+                try { d.DamageGetPassthrough(amount, TargetDamageSource(d)); DmgIn++; }
                 catch { }
             }
 
             int nF = r.Byte();
+            ushort[] fKeys = new ushort[nF];
+            float[] fAmts = new float[nF];
             for (int i = 0; i < nF; i++)
             {
-                ushort key = r.UShort();
-                float amount = r.Float();
-                FighterPlane fp = ResolveFighter(key);
-                if (fp == null || amount <= 0f) continue;
+                fKeys[i] = r.UShort();
+                fAmts[i] = r.Float();
+            }
+
+            // v1.3.7: optional trailing fighter positions (sender >= 1.3.7)
+            Dictionary<ushort, Vector3> fpos = null;
+            bool hasPosBlock = false;
+            try
+            {
+                if (r.HasMore)
+                {
+                    int nP = r.Byte();
+                    fpos = new Dictionary<ushort, Vector3>();
+                    for (int i = 0; i < nP; i++)
+                    {
+                        ushort k = r.UShort();
+                        bool ok = r.Byte() != 0;
+                        float px = r.Float(), py = r.Float(), pz = r.Float();
+                        if (ok) fpos[k] = new Vector3(px, py, pz);
+                    }
+                    hasPosBlock = true;
+                }
+            }
+            catch { fpos = null; hasPosBlock = false; }
+
+            for (int i = 0; i < nF; i++)
+            {
+                ushort key = fKeys[i];
+                float amount = fAmts[i];
+                if (amount <= 0f) continue;
+
+                FighterPlane fp;
+                bool hasPos = false;
+                Vector3 lp = Vector3.zero;
+                if (hasPosBlock && fpos != null) hasPos = fpos.TryGetValue(key, out lp);
+                if (hasPos)
+                    fp = ResolveFighterAt(key, true, lp.x, lp.y, lp.z);
+                else
+                    fp = ResolveFighter(key);
+                if (fp == null) continue;
 
                 try { fp.Damage(amount, null); DmgIn++; }
                 catch { }
@@ -678,7 +908,7 @@ namespace Coop
                         {
                             // Force the game's own destruction path: model swap,
                             // objective completion, mission log, trigger firing.
-                            d.DamageGetPassthrough(localNorm * total + 1f, null);
+                            d.DamageGetPassthrough(localNorm * total + 1f, TargetDamageSource(d));
                             WorldIn++;
                         }
                     }
@@ -686,7 +916,7 @@ namespace Coop
                     {
                         // Host is ahead of us: pull ourselves down. Never heal -
                         // damage is monotonic in this game.
-                        d.DamageGetPassthrough((localNorm - hostNorm) * total, null);
+                        d.DamageGetPassthrough((localNorm - hostNorm) * total, TargetDamageSource(d));
                         WorldIn++;
                     }
 
@@ -702,14 +932,52 @@ namespace Coop
             }
 
             int nF = r.Byte();
+            ushort[] wKeys = new ushort[nF];
+            byte[] wHp = new byte[nF];
+            byte[] wFlags = new byte[nF];
             for (int i = 0; i < nF; i++)
             {
-                ushort key = r.UShort();
-                byte hp = r.Byte();
-                byte flags = r.Byte();
+                wKeys[i] = r.UShort();
+                wHp[i] = r.Byte();
+                wFlags[i] = r.Byte();
+            }
+
+            // v1.3.7: optional trailing fighter positions (sender >= 1.3.7)
+            Dictionary<ushort, Vector3> wPos = null;
+            bool wHasPos = false;
+            try
+            {
+                if (r.HasMore)
+                {
+                    int nP = r.Byte();
+                    wPos = new Dictionary<ushort, Vector3>();
+                    for (int i = 0; i < nP; i++)
+                    {
+                        ushort k = r.UShort();
+                        bool ok = r.Byte() != 0;
+                        float px = r.Float(), py = r.Float(), pz = r.Float();
+                        if (ok) wPos[k] = new Vector3(px, py, pz);
+                    }
+                    wHasPos = true;
+                }
+            }
+            catch { wPos = null; wHasPos = false; }
+
+            for (int i = 0; i < nF; i++)
+            {
+                ushort key = wKeys[i];
+                byte hp = wHp[i];
+                byte flags = wFlags[i];
 
                 if (key == 0xFFFF || hp == 255) continue;
-                FighterPlane fp = ResolveFighter(key);
+                FighterPlane fp;
+                bool hasPos = false;
+                Vector3 lp = Vector3.zero;
+                if (wHasPos && wPos != null) hasPos = wPos.TryGetValue(key, out lp);
+                if (hasPos)
+                    fp = ResolveFighterAt(key, true, lp.x, lp.y, lp.z);
+                else
+                    fp = ResolveFighter(key);
                 if (fp == null) continue;
 
                 try
@@ -751,7 +1019,22 @@ namespace Coop
             if (scope == 1)
             {
                 ushort key = r.UShort();
-                FighterPlane fp = ResolveFighter(key);
+                FighterPlane fp;
+                // v1.3.7: optional trailing fighter position (sender >= 1.3.7)
+                bool hasPos = false;
+                Vector3 lp = Vector3.zero;
+                try
+                {
+                    if (r.HasMore)
+                    {
+                        bool ok = r.Byte() != 0;
+                        float px = r.Float(), py = r.Float(), pz = r.Float();
+                        if (ok) { hasPos = true; lp = new Vector3(px, py, pz); }
+                    }
+                }
+                catch { hasPos = false; }
+                if (hasPos) fp = ResolveFighterAt(key, true, lp.x, lp.y, lp.z);
+                else fp = ResolveFighter(key);
                 if (fp != null) tag = fp.GetComponentInChildren<TaggableItem>();
             }
             else
@@ -828,8 +1111,19 @@ namespace Coop
                     if (failed && !hit.m_failed) { manager.FailObjective(hit); ObjIn++; }
                     else if (complete && !hit.m_complete)
                     {
-                        // CompleteObjective bumps one count per call; loop for
-                        // multi-count objectives, bounded in case of a mismatch.
+                        // v1.3.17: CompleteObjective only marks the objective complete
+                        // when m_countCompleted == m_countToComplete exactly (and bumps
+                        // the count by 1 per call). Normalise the local count first so
+                        // one call always lands the completion - a local count that was
+                        // already at (or past) the target made the old loop spin 16
+                        // times and never complete the objective.
+                        try
+                        {
+                            int need = Mathf.Max(1, hit.m_countToComplete);
+                            if (hit.m_countCompleted != need - 1)
+                                hit.m_countCompleted = need - 1;
+                        }
+                        catch { }
                         for (int guard = 0; guard < 16 && !hit.m_complete && !hit.m_failed; guard++)
                             manager.CompleteObjective(hit);
                         ObjIn++;
@@ -837,6 +1131,82 @@ namespace Coop
                 }
                 catch { }
             }
+
+            // v1.0.9: the host's "return to base / abort" toggle travels with the
+            // objective snapshot, so a diverged abort state is pulled back to the
+            // host (the event lane KIND_ABORT alone had no reconciliation).
+            try
+            {
+                if (r.HasMore)
+                {
+                    bool hostAborted = r.Byte() != 0;
+                    var mc = Singleton<MissionCoordinator>.Instance;
+                    if (mc != null)
+                    {
+                        ResolveAbortField();
+                        object cur = _fAborted != null ? _fAborted.GetValue(mc) : null;
+                        bool local = cur is bool && (bool)cur;
+                        if (local != hostAborted && _fAborted != null)
+                        {
+                            mc.SetAbort(hostAborted);
+                            CoopPlugin.Log.LogInfo("Abort state reconciled to host: " + hostAborted);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // v1.3.17: multi-count objective progress (the checklist shows
+            // "m_countCompleted / m_countToComplete"; e.g. destroy-N-targets or
+            // photo objectives). Without this the guest's counter stayed at 0/N
+            // until the host completed the objective. Only written while the local
+            // objective is still open, and clamped below the target so the next
+            // completion packet still lands in one CompleteObjective call.
+            try
+            {
+                if (r.HasMore)
+                {
+                    int nC = r.Byte();
+                    for (int i = 0; i < nC; i++)
+                    {
+                        uint id = r.UInt();
+                        byte done = r.Byte();
+                        byte fail = r.Byte();
+                        ObjectiveManager.Objective hit = null;
+                        for (int k = 0; k < list.Count; k++)
+                        {
+                            ObjectiveManager.Objective o = list[k];
+                            if (o == null) continue;
+                            if (ObjectiveId(o) == id) { hit = o; break; }
+                        }
+                        if (hit == null) continue;
+                        try
+                        {
+                            if (!hit.m_complete && !hit.m_failed)
+                            {
+                                int need = Mathf.Max(1, hit.m_countToComplete);
+                                int want = Mathf.Clamp(done, 0, need - 1);
+                                if (hit.m_countCompleted != want) hit.m_countCompleted = want;
+                                int needFail = Mathf.Max(1, hit.m_countToFail);
+                                int wantFail = Mathf.Clamp(fail, 0, needFail);
+                                if (hit.m_countFailed != wantFail) hit.m_countFailed = wantFail;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static System.Reflection.FieldInfo _fAborted;
+        private static bool _abortedFieldResolved;
+
+        private static void ResolveAbortField()
+        {
+            if (_abortedFieldResolved) return;
+            _abortedFieldResolved = true;
+            try { _fAborted = AccessTools.Field(typeof(MissionCoordinator), "m_abortedMission"); } catch { }
         }
 
         private static uint ObjectiveId(ObjectiveManager.Objective o)
@@ -873,6 +1243,39 @@ namespace Coop
                 w.Byte(flags);
             }
 
+            // v1.0.9: host's abort/return toggle, reconciled by ApplyObjectives.
+            byte aborted = 0;
+            try
+            {
+                var mc = Singleton<MissionCoordinator>.Instance;
+                if (mc != null)
+                {
+                    ResolveAbortField();
+                    if (_fAborted != null)
+                    {
+                        object v = _fAborted.GetValue(mc);
+                        aborted = (v is bool && (bool)v) ? (byte)1 : (byte)0;
+                    }
+                    else if (!mc.IsOutwardJourney())
+                    {
+                        aborted = 1;
+                    }
+                }
+            }
+            catch { }
+            w.Byte(aborted);
+
+            // v1.3.17: multi-count progress block (trailing; older readers ignore).
+            // [byte n][per: uint id, byte countCompleted, byte countFailed]
+            w.Byte((byte)n);
+            for (int i = 0; i < n; i++)
+            {
+                ObjectiveManager.Objective o = list[i];
+                w.UInt(o != null ? ObjectiveId(o) : 0);
+                w.Byte(o != null ? (byte)Mathf.Clamp(o.m_countCompleted, 0, 255) : (byte)0);
+                w.Byte(o != null ? (byte)Mathf.Clamp(o.m_countFailed, 0, 255) : (byte)0);
+            }
+
             plugin.SendCommand(w.ToArray());
         }
     }
@@ -904,12 +1307,32 @@ namespace Coop
         }
     }
 
+    /// <summary>v1.3.11: mission boats (escort objectives) are targets too.</summary>
+    [HarmonyPatch(typeof(BombBoat), "DamageGetPassthrough")]
+    internal static class P_BombBoatDamage
+    {
+        static void Prefix(BombBoat __instance, float amt)
+        {
+            try { CombatSync.CaptureTargetDamage(__instance, amt); } catch { }
+        }
+    }
+
+    [HarmonyPatch(typeof(FriendlyBoat), "DamageGetPassthrough")]
+    internal static class P_FriendlyBoatDamage
+    {
+        static void Prefix(FriendlyBoat __instance, float amt)
+        {
+            try { CombatSync.CaptureTargetDamage(__instance, amt); } catch { }
+        }
+    }
+
     [HarmonyPatch(typeof(FighterPlane), "Damage")]
     internal static class P_FighterDamage
     {
-        static void Prefix(FighterPlane __instance, float amt)
+        // v1.3.10: returns false to drop the guest's local copy of a fighter hit
+        static bool Prefix(FighterPlane __instance, float amt)
         {
-            try { CombatSync.CaptureFighterDamage(__instance, amt); } catch { }
+            try { return CombatSync.OnFighterDamage(__instance, amt); } catch { return true; }
         }
     }
 

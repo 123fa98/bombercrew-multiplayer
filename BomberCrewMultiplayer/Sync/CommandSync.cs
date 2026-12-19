@@ -265,6 +265,7 @@ namespace Coop
         public static void Apply(byte[] payload)
         {
             if (payload == null || payload.Length < 2) return;
+            CoopPlugin.MarkStep("cmdApply kind=" + payload[0] + " len=" + payload.Length);
 
             PayloadReader r = new PayloadReader(payload);
             byte kind = r.Byte();
@@ -275,6 +276,16 @@ namespace Coop
                 if (ActionSync.IsKind(kind))
                 {
                     ActionSync.Apply(payload);
+                }
+                // Crew interactions (repair / extinguish / heal / pickup / winch / sit …).
+                else if (kind == InteractionSync.KIND_INTERACT)
+                {
+                    InteractionSync.Apply(payload);
+                }
+                // Periodic host -> guest reconciliation (fuel / station locks / missiles).
+                else if (PeriodicSync.IsKind(kind))
+                {
+                    PeriodicSync.Apply(payload);
                 }
                 // Combat / mission-objective sync (damage, health, tags, course).
                 else if (CombatSync.IsKind(kind))
@@ -291,8 +302,14 @@ namespace Coop
                 {
                     AbilitySync.Apply(payload);
                 }
-                // Airbase config edits (KIND_UPGRADE ... KIND_INTEL).
-                else if (kind >= ConfigSync.KIND_UPGRADE && kind <= ConfigSync.KIND_INTEL)
+                // One-shot full-state sync (host F8 "force sync" button).
+                else if (kind == ForceSync.KIND_FULL)
+                {
+                    ForceSync.Apply(payload);
+                }
+                // Airbase config edits (KIND_UPGRADE ... KIND_INTEL) and crew
+                // management (KIND_CREW_HIRE ... KIND_CREW_EDIT, v1.1.0).
+                else if (ConfigSync.IsKind(kind))
                 {
                     ConfigSync.Apply(payload);
                 }

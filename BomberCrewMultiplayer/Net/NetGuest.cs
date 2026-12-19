@@ -54,6 +54,10 @@ namespace Coop.Net
             Port = port;
             Connecting = true;
             LastError = "";
+            // v1.1.9: clear the handshake results of the previous connection so a
+            // reconnect never looks "already handshaken" (stale ClientId/HostName).
+            ClientId = 0;
+            HostName = "";
 
             _connectThread = new Thread(ConnectThread) { IsBackground = true, Name = "CoopConnect" };
             _connectThread.Start();
@@ -102,6 +106,7 @@ namespace Coop.Net
         private void RecvLoop()
         {
             var s = _stream;
+            var myClient = _client;
             while (_running && s != null)
             {
                 byte type;
@@ -146,13 +151,25 @@ namespace Coop.Net
                 }
             }
 
-            if (_running)
+            // v1.1.9: only touch shared state if this loop still owns the current
+            // connection. A reconnect (Connect after Disconnect) can already have
+            // installed a NEW client while this old loop is still unwinding — the
+            // old loop must not reset the new connection's Connected/_running flags.
+            if (ReferenceEquals(_client, myClient))
             {
-                CoopPlugin.Log.LogWarning("Disconnected from host");
+                if (_running)
+                {
+                    CoopPlugin.Log.LogWarning("Disconnected from host");
+                    _running = false;   // allow a clean reconnect via Connect()
+                }
                 Connected = false;
                 Connecting = false;
-                _running = false;   // allow a clean reconnect via Connect()
+                _client = null;
+                _stream = null;
             }
+
+            // release this connection's socket (v1.1.8)
+            try { if (myClient != null) myClient.Close(); } catch { }
         }
 
         public void Disconnect()

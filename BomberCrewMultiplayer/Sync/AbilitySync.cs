@@ -311,6 +311,22 @@ namespace Coop
             SlotRef s = Find(timer);
             if (s == null) return;
 
+            // v1.3.20: Game code calls FinishEarly() on timers that are ALREADY
+            // inactive every frame — StationGunner.Update's "no crewman seated"
+            // branch ends 6 timers per turret per frame (and the radio/engineer
+            // stations do the same). Broadcasting each one flooded the peer with
+            // ~1500+ OP_CANCEL/s the moment the host entered a mission and starved
+            // its main thread -> "开始游戏后客户端未响应" (the guest inbox loop never
+            // drained, the window froze). Only a real active -> inactive end is
+            // news: when the transition cache knows the timer was already inactive,
+            // this FinishEarly() is a no-op and is not broadcast.
+            string key = SlotKey(s);
+            bool wasActive;
+            if (_activeCache.TryGetValue(key, out wasActive) && !wasActive)
+                return;
+            _activeCache[key] = false;
+            _ownedBySelf[key] = false;
+
             var w = new PayloadWriter();
             w.Byte(KIND_ABILITY);
             w.Byte(OP_CANCEL);
@@ -601,6 +617,19 @@ namespace Coop
 
             object timer = ResolveTimer(ownerKind, ownerIdx, slot);
             if (timer == null || _mFinishEarly == null) return;
+
+            // v1.3.20: an OP_CANCEL for a timer that is not active here is a no-op;
+            // skip the FinishEarly call altogether (a flood of stale cancels from an
+            // older host would otherwise still run game code every message).
+            try
+            {
+                if (_mIsActive != null)
+                {
+                    object act = _mIsActive.Invoke(timer, null);
+                    if (act is bool && !(bool)act) return;
+                }
+            }
+            catch { }
 
             try
             {

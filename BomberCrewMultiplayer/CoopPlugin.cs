@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
@@ -22,10 +23,69 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.0.2";
+        public const string PluginVersion = "1.3.20";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
+
+        // v1.3.19: main-thread watchdog + step marker. Diagnoses "the guest window
+        // stops responding right after the host starts a mission": a 1 s background
+        // thread logs "WATCHDOG: main thread stalled Ns at step [..]" (and when it
+        // resumes) so LogOutput.log tells exactly which sync step blocked.
+        private static volatile string _step = "boot";
+        private static int _hbTick;
+        private static bool _watchStarted;
+
+        internal static void MarkStep(string s) { _step = s; }
+
+        private static void EnsureWatchdog()
+        {
+            if (_watchStarted) return;
+            _watchStarted = true;
+            _hbTick = Environment.TickCount;
+            try
+            {
+                var t = new System.Threading.Thread(WatchdogLoop)
+                { IsBackground = true, Name = "CoopWatchdog" };
+                t.Start();
+            }
+            catch { }
+        }
+
+        private static void WatchdogLoop()
+        {
+            bool stalled = false;
+            int lastLog = 0;
+            int startTick = Environment.TickCount;
+            while (true)
+            {
+                try
+                {
+                    System.Threading.Thread.Sleep(1000);
+                    int now = Environment.TickCount;
+                    if (unchecked(now - startTick) < 8000) continue;   // startup grace
+                    int age = unchecked(now - _hbTick);
+                    if (age > 4000)
+                    {
+                        if (!stalled || unchecked(now - lastLog) > 5000)
+                        {
+                            lastLog = now;
+                            if (Log != null)
+                                Log.LogWarning("WATCHDOG: main thread stalled " + (age / 1000)
+                                    + "s at step [" + _step + "]");
+                        }
+                        stalled = true;
+                    }
+                    else if (stalled)
+                    {
+                        stalled = false;
+                        if (Log != null)
+                            Log.LogWarning("WATCHDOG: main thread resumed, step [" + _step + "]");
+                    }
+                }
+                catch { }
+            }
+        }
 
         private ConfigEntry<int> _port;
         private ConfigEntry<int> _syncHz;
@@ -48,7 +108,17 @@ namespace Coop
         private byte _lastSessionPhase = 255;
         private byte _lastSessionMode = 255;
         private int _lastSessionSlot = -2;
+        private string _lastSessionVariant = "\x00init\x00";   // v1.2.2 endless pack
         private float _sessionPollTimer;
+
+        // v1.1.4: guest connection edge detection (reset session tracking on drop
+        // so a reconnect re-evaluates the host's snapshot instead of ignoring it).
+        private bool _wasGuestConnected;
+
+        // v1.2.5: join ids whose late-join session snapshot could not be built yet
+        // (host in a transient/loading scene when they connected). Retried every
+        // frame until the host's scene settles.
+        private readonly List<int> _pendingJoinSnapshots = new List<int>();
 
         // diagnostics
         private bool _debugDump;
@@ -91,6 +161,16 @@ namespace Coop
 
         public void SendCommand(byte[] payload)
         {
+            // v1.2.1: never emit sync commands while we are programmatically following
+            // the host's session flow (LoadGame / GoToMission / ResetEndlessMode ...).
+            // Those game-side flows can call captured setters that are NOT player input
+            // — e.g. EndlessModeGameFlow.ResetEndlessMode -> SetLoadout ->
+            // SetUpgrade / SetUpgradeDetail / SetBalance / SetEquippedFor / SetName —
+            // and those edits must not be sent back to the host as if a guest had made
+            // them (that would overwrite the host's loadout / balance with the guest's
+            // copy mid-follow). SessionFollow.Run(...) is the only place that sets
+            // Following, and it runs synchronously with no user input handling inside.
+            if (SessionHooks.Following) return;
             // Host: broadcast to every guest. Guest: upload to the host, which
             // replays it locally and relays it to the other guests.
             if (_host != null && _host.Listening) _host.SendCommand(payload);
@@ -101,6 +181,14 @@ namespace Coop
         public void SendSession(byte[] payload)
         {
             if (_host != null && _host.Listening) _host.SendSession(payload);
+        }
+
+        /// <summary>Host -> all guests world-state snapshot (pose / velocity / flight
+        /// state / crew / enemies / control state). Used by ForceSync to push a full
+        /// world snapshot on demand, in addition to the 10 Hz stream.</summary>
+        public void SendState(byte[] snapshot)
+        {
+            if (_host != null && _host.Listening) _host.SendState(snapshot);
         }
 
         private void Awake()
@@ -153,6 +241,11 @@ namespace Coop
                 VerifyPatch(typeof(BomberState), "TakeOff");
                 // v0.8 combat / mission sync hooks
                 VerifyPatch(typeof(MissionTarget), "DamageGetPassthrough", typeof(float), typeof(DamageSource));
+                // v1.3.11: mission boats are targets too
+                VerifyPatch(typeof(BombBoat), "DamageGetPassthrough", typeof(float), typeof(DamageSource));
+                VerifyPatch(typeof(FriendlyBoat), "DamageGetPassthrough", typeof(float), typeof(DamageSource));
+                // v1.3.12: bomb-bay load config sync
+                VerifyPatch(typeof(BombBay), "SetBombLoadType", typeof(BombLoadConfig));
                 VerifyPatch(typeof(FighterPlane), "Damage", typeof(float), typeof(object));
                 VerifyPatch(typeof(TaggableItem), "SetTagComplete");
                 // BomberNavigation has two SetNavigationPoint overloads: name-only
@@ -165,6 +258,37 @@ namespace Coop
                 VerifyPatch(typeof(SkillRefreshTimer.SkillTimer), "FinishEarly");
                 // v1.0 ESC pause repair
                 VerifyPatch(typeof(MainActionButtonMonitor), "Update");
+                // v1.0.5 zoom-view camera rotation fix
+                VerifyPatch(typeof(BomberCamera), "Update");
+                // v1.0.9 crew interactions / fuel transfer / station lock / keyboard speed
+                VerifyPatch(typeof(ContextControl), "DoInteraction",
+                    typeof(InteractiveItem.Interaction), typeof(InteractiveItem));
+                VerifyPatch(typeof(Station), "SetLockedInStation", typeof(bool));
+                VerifyPatch(typeof(EngineerStationPanel), "Update");
+                VerifyPatch(typeof(MissionSpeedControls), "Update");
+                // v1.1.0 airbase crew management (representative hooks; the rest are
+                // covered by tools/VerifyPatches + ActionAudit).
+                VerifyPatch(typeof(SaveData), "AddNewCrewman", typeof(Crewman));
+                VerifyPatch(typeof(Crewman), "TrainSecondarySkill", typeof(Crewman.SpecialisationSkill));
+                VerifyPatch(typeof(Crewman), "ChangeBodyType");
+                // v1.1.1 bomber name
+                VerifyPatch(typeof(BomberUpgradeConfig), "SetName", typeof(string));
+                // v1.1.3 host-driven mission end / debrief reload
+                VerifyPatch(typeof(GameFlow), "ToDebrief");
+                VerifyPatch(typeof(DebriefingScreen), "OnExitClick");
+                // v1.1.4 guest cannot quit the session's flow to the main menu
+                VerifyPatch(typeof(GameFlow), "ReturnToMainMenu");
+                // v1.1.5 endless-mode debrief reload
+                VerifyPatch(typeof(EndlessDebriefingScreen), "OnExitDebrief");
+                // v1.1.6 replayed bombs/rockets deal no duplicate damage
+                VerifyPatch(typeof(ExternalDamageExplicit), "DoDamage", typeof(float));
+                VerifyPatch(typeof(ExternalDamageExplicit), "DoDamage");
+                VerifyPatch(typeof(ProjectileEffectRocketHomingPlayer), "TriggerEffect",
+                    typeof(Vector3), typeof(Vector3), typeof(float), typeof(float),
+                    typeof(LayerMask), typeof(Vector3), typeof(object), typeof(ProjectileType));
+                // v1.3.2 fire-area (electrical fire) sync
+                VerifyPatch(typeof(FireArea), "Update");
+                VerifyPatch(typeof(FireArea), "StartFire", typeof(int));
             }
             catch (Exception e)
             {
@@ -186,6 +310,7 @@ namespace Coop
             Log.LogInfo(PluginName + " v" + PluginVersion + " loaded. F8 = co-op menu. "
                 + "Protocol v" + NetIo.PROTOCOL_VERSION + ", up to "
                 + (NetHost.MaxClients + 1) + " players (1 host + " + NetHost.MaxClients + " guests).");
+            EnsureWatchdog();
             AutoStartFromEnvironment();
         }
 
@@ -242,24 +367,31 @@ namespace Coop
         {
             try
             {
+                _hbTick = Environment.TickCount;      // v1.3.19 watchdog heartbeat
+                MarkStep("update:start");
                 if (Input.GetKeyDown(KeyCode.F8)) _menuOpen = !_menuOpen;
 
                 // Replay any queued actions once the bomber exists (both sides).
                 ActionSync.ReplayPending();
+                MarkStep("update:replayPending");
 
                 // Guest: ease the aircraft onto the host pose every frame (smooth,
                 // instead of one jump per 10 Hz packet).
                 StateSync.Tick(Time.deltaTime);
+                MarkStep("update:stateTick");
 
                 // Both sides: flush batched damage; host publishes authoritative
                 // target health / tags and the objective checklist.
                 CombatSync.Tick(Time.deltaTime);
+                MarkStep("update:combatTick");
 
                 // Both sides: aircraft integrity, bomb racks, turret stations.
                 UnitSync.Tick(Time.deltaTime);
+                MarkStep("update:unitTick");
 
                 // Both sides: support ability timers (cooldown / active buff).
                 AbilitySync.Tick(Time.deltaTime);
+                MarkStep("update:abilityTick");
 
                 // ESC repair is driven by PauseFix from MainActionButtonMonitor.Update,
                 // so it keeps working even if another sync tick throws here.
@@ -268,15 +400,31 @@ namespace Coop
                 // publish world state.
                 if (_host != null && _host.Listening)
                 {
+                    MarkStep("host:inbox");
                     NetHost.InMsg msg;
-                    while (_host.TryDequeueInbox(out msg))
+                    // v1.3.20: bound the per-frame drain: a command flood must never
+                    // starve the game's main thread (leftover messages keep their
+                    // order and are handled on the following frames).
+                    int hostBudget = 200;
+                    while (hostBudget-- > 0 && _host.TryDequeueInbox(out msg))
                     {
                         if (msg.Type != NetIo.MSG_CMD) continue;
+                        MarkStep("host:applyCmd kind=" + (msg.Payload != null && msg.Payload.Length > 0 ? msg.Payload[0] : 255));
                         try { CommandSync.Apply(msg.Payload); }
                         catch (Exception e) { Log.LogWarning("Host replay failed: " + e.Message); }
                         // The host already executed it locally; the originator
                         // executed it on its own machine. Relay to the rest only.
-                        _host.RelayCommand(msg.Payload, msg.SenderId);
+                        //
+                        // v1.1.2 EXCEPTION: a guest's KIND_HULL upload was SWALLOWED
+                        // on the guest (OnBomberPartDamage returns false there; the
+                        // host is the single owner of aircraft damage). The originator
+                        // therefore has NOT applied it — it must receive the host's
+                        // echoed application too, otherwise the damage a guest just
+                        // caused never shows on that guest's own aircraft.
+                        bool echoToOriginator = msg.Payload != null && msg.Payload.Length > 0
+                            && msg.Payload[0] == UnitSync.KIND_HULL;
+                        if (echoToOriginator) _host.SendCommand(msg.Payload);
+                        else _host.RelayCommand(msg.Payload, msg.SenderId);
                     }
 
                     // Late joiners get a session snapshot addressed ONLY to them.
@@ -285,11 +433,32 @@ namespace Coop
                     int joinedId;
                     while (_host.TryTakeJoin(out joinedId))
                     {
+                        // v1.2.5: queue it — the snapshot can only be built in a
+                        // stable scene; if the host is mid-load (transient scene)
+                        // the old code silently dropped it and the newcomer got
+                        // nothing until the next scene change (or forever, if the
+                        // host settled back into the same session state).
+                        _pendingJoinSnapshots.Add(joinedId);
+                    }
+
+                    // Deliver pending join snapshots as soon as the host's scene is stable.
+                    if (_pendingJoinSnapshots.Count > 0)
+                    {
                         byte[] snapshot = SessionSync.BuildFromScene();
                         if (snapshot != null)
                         {
-                            _host.SendSessionTo(joinedId, snapshot);
-                            Log.LogInfo("Sent session snapshot to new guest #" + joinedId);
+                            var online = _host.GetClients();
+                            for (int i = _pendingJoinSnapshots.Count - 1; i >= 0; i--)
+                            {
+                                int id = _pendingJoinSnapshots[i];
+                                bool stillHere = false;
+                                for (int k = 0; k < online.Length; k++)
+                                    if (online[k].Id == id) { stillHere = true; break; }
+                                if (!stillHere) { _pendingJoinSnapshots.RemoveAt(i); continue; }
+                                _host.SendSessionTo(id, snapshot);
+                                Log.LogInfo("Sent session snapshot to new guest #" + id);
+                                _pendingJoinSnapshots.RemoveAt(i);
+                            }
                         }
                     }
 
@@ -300,8 +469,16 @@ namespace Coop
                         if (_stateTimer >= interval)
                         {
                             _stateTimer = 0f;
-                            _host.SendState(StateSync.Build());
+                            MarkStep("host:buildState");
+                            byte[] st = StateSync.Build();
+                            MarkStep("host:sendState");
+                            _host.SendState(st);
                         }
+
+                        // v1.1.1: ~1 Hz host reconciliation of continuous/slow state
+                        // (fuel levels, station locks, missile counters).
+                        MarkStep("host:periodic");
+                        PeriodicSync.HostTick(Time.unscaledDeltaTime);
 
                         // Host: poll session state and broadcast on change (reliable
                         // regardless of which flow path the game took).
@@ -309,7 +486,9 @@ namespace Coop
                         if (_sessionPollTimer >= 0.5f)
                         {
                             _sessionPollTimer = 0f;
+                            MarkStep("host:pollSession");
                             PollAndPublishSession();
+                            MarkStep("host:sendObj");
                             CombatSync.SendObjectives();
                         }
                     }
@@ -318,22 +497,56 @@ namespace Coop
                 // Guest: replay host commands, ease onto host state.
                 if (_guest != null && _guest.Connected)
                 {
+                    MarkStep("guest:inbox");
                     NetGuest.InMsg msg;
-                    while (_guest.TryDequeueInbox(out msg))
+                    // v1.3.20: same per-frame budget as the host inbox.
+                    int guestBudget = 200;
+                    while (guestBudget-- > 0 && _guest.TryDequeueInbox(out msg))
                     {
-                        if (msg.Type == NetIo.MSG_CMD) CommandSync.Apply(msg.Payload);
+                        if (msg.Type == NetIo.MSG_CMD)
+                        {
+                            MarkStep("guest:applyCmd kind=" + (msg.Payload != null && msg.Payload.Length > 0 ? msg.Payload[0] : 255));
+                            CommandSync.Apply(msg.Payload);
+                        }
                     }
 
+                    // v1.0.8: drive a staged mission follow (queued from a phase=2
+                    // snapshot) on later frames, once the scene has settled.
+                    MarkStep("guest:tickFollow");
+                    SessionSync.TickMissionFollow();
+
                     byte[] session = _guest.TakeLatestSession();
-                    if (session != null) SessionSync.Apply(session);
+                    if (session != null)
+                    {
+                        MarkStep("guest:applySession phase=" + (session.Length > 1 ? session[1] : 255) + " len=" + session.Length);
+                        Log.LogInfo("Session taken: phase=" + (session.Length > 1 ? session[1] : 255)
+                            + " len=" + session.Length);
+                        SessionSync.Apply(session);
+                    }
 
                     byte[] state = _guest.TakeLatestState();
                     if (state != null)
                     {
+                        MarkStep("guest:applyState");
                         StateSync.Apply(state);
                         // Guest only trusts the host's aircraft while packets flow.
                         UnitSync.NoteHostPacket();
                     }
+                    MarkStep("guest:after");
+                }
+
+                // v1.1.4: guest dropped (user clicked disconnect or connection lost):
+                // forget the applied session key and drop stale pending commands so a
+                // reconnect re-syncs from the host's current snapshot.
+                {
+                    bool guestNow = _guest != null && _guest.Connected;
+                    if (_wasGuestConnected && !guestNow)
+                    {
+                        try { SessionSync.ResetApplied(); } catch { }
+                        try { ActionSync.ClearPendingActions(); } catch { }
+                        try { InteractionSync.Reset(); } catch { }
+                    }
+                    _wasGuestConnected = guestNow;
                 }
 
                 if (_guest != null && !_guest.Connected && !_guest.Connecting && !string.IsNullOrEmpty(_guest.LastError))
@@ -378,7 +591,10 @@ namespace Coop
                         + " cmdApplied=" + CommandSync.Applied
                         + " cmdFailed=" + CommandSync.Failed
                         + " actOut=" + ActionSync.Sent
-                        + " actApplied=" + ActionSync.Applied);
+                        + " actApplied=" + ActionSync.Applied
+                        + " abStartOut=" + AbilitySync.StartsOut + " abCancelOut=" + AbilitySync.CancelOut
+                        + " abStartIn=" + AbilitySync.StartsIn + " abCancelIn=" + AbilitySync.CancelIn
+                        + " abStateIn=" + AbilitySync.StatesIn + " abFail=" + AbilitySync.Failures);
                 }
             }
 
@@ -427,6 +643,7 @@ namespace Coop
         // ------------------------------------------------------------------
         private void StartHost()
         {
+            _pendingJoinSnapshots.Clear();
             _host.Start(_port.Value);
             SetStatus("房间已创建，最多 " + (NetHost.MaxClients + 1) + " 人（房主 + "
                 + NetHost.MaxClients + " 位加入者）", 4f);
@@ -434,6 +651,7 @@ namespace Coop
 
         private void StopHost()
         {
+            _pendingJoinSnapshots.Clear();
             if (_host != null) _host.Stop();
             SetStatus("房间已关闭", 2f);
         }
@@ -494,7 +712,18 @@ namespace Coop
 
             if (_menuOpen)
             {
-                _windowRect = GUI.Window(0xBC0F, _windowRect, DrawWindow, "Bomber Crew 联机 v" + PluginVersion);
+                // v1.2.9: GUILayout.Window auto-sizes its height to the content. The
+                // fixed 420x540 GUI.Window clipped everything below ~540px — with the
+                // per-channel counters added since v1.0.9 (and the v1.2.8 session line)
+                // the bottom rows (会话 / 去重 / footer) were cut off in host mode
+                // (IP list + 3 member rows + 11 counter rows > 540px).
+                _windowRect = GUILayout.Window(0xBC0F, _windowRect, DrawWindow,
+                    "Bomber Crew 联机 v" + PluginVersion);
+                // keep the window on screen if the content got tall
+                if (_windowRect.y + _windowRect.height > Screen.height)
+                    _windowRect.y = Mathf.Max(0f, Screen.height - _windowRect.height);
+                if (_windowRect.x + _windowRect.width > Screen.width)
+                    _windowRect.x = Mathf.Max(0f, Screen.width - _windowRect.width);
             }
 
             if (!string.IsNullOrEmpty(_status) && Time.realtimeSinceStartup < _statusUntil)
@@ -536,6 +765,12 @@ namespace Coop
 
             GUILayout.Space(4);
 
+            // v1.3.18: one-click diagnostics export for bug reports: writes
+            // BepInEx/CoopDiag.txt = version / role / session key / every F8
+            // counter + the tail of LogOutput.log.
+            if (GUILayout.Button("导出诊断（写入 BepInEx/CoopDiag.txt）", _button, GUILayout.Height(24)))
+                ExportDiagnostics();
+
             if (listening)
             {
                 // ---- hosting ---------------------------------------------------
@@ -571,6 +806,37 @@ namespace Coop
 
                 GUILayout.Space(6);
                 GUILayout.BeginHorizontal();
+                if (GUILayout.Button("强制同步", _button, GUILayout.Height(26)))
+                {
+                    // Host: push the entire authoritative state to every guest in
+                    // one packet (fuel / bomb racks / gun ammo / engines / system
+                    // failures / extinguishers / gear / doors / objectives).
+                    // v1.2.6: outside a mission that packet is mostly a no-op — in the
+                    // airbase also save the host's authoritative state and ask every
+                    // guest to RELOAD the airbase from it (a real "resync" for a guest
+                    // whose airbase/save drifted); at the menu just re-publish the
+                    // session so guests follow back to the menu.
+                    try
+                    {
+                        ForceSync.SendFull();
+                        if (SessionSync.IsInAirbaseScene())
+                        {
+                            try { Singleton<SaveDataContainer>.Instance.Save(); } catch { }
+                            SessionSync.PublishFromScene(true);
+                            SetStatus("已发送全量同步（机库将重载）", 2.5f);
+                        }
+                        else if (!SessionSync.IsInMissionScene())
+                        {
+                            SessionSync.PublishFromScene();
+                            SetStatus("已发送全量同步（会话）", 2.5f);
+                        }
+                        else
+                        {
+                            SetStatus("已发送全量同步", 2f);
+                        }
+                    }
+                    catch (Exception e) { SetStatus("全量同步失败: " + e.Message, 3f); }
+                }
                 if (GUILayout.Button("关闭房间", _button, GUILayout.Height(26)))
                     StopHost();
                 GUILayout.EndHorizontal();
@@ -605,9 +871,15 @@ namespace Coop
             {
                 GUILayout.Label("主机：" + _guest.HostIp + ":" + _port.Value, _label);
                 if (!guestConnected && GUILayout.Button("取消连接", _button, GUILayout.Height(24)))
+                {
                     _guest.Disconnect();
+                    ActionSync.ClearPendingActions();
+                }
                 if (guestConnected && GUILayout.Button("断开连接", _button, GUILayout.Height(24)))
+                {
                     _guest.Disconnect();
+                    ActionSync.ClearPendingActions();
+                }
             }
 
             // ---- counters ------------------------------------------------------
@@ -620,8 +892,20 @@ namespace Coop
                     GUILayout.Label("状态包 发出 " + _host.StatesSent + " · 指令 收到 " + CommandSync.Applied + " / 失败 " + CommandSync.Failed, _dim);
                     GUILayout.Label("操作同步 收到 " + ActionSync.Applied + " / 失败 " + ActionSync.Failed
                         + " · 点击 发出 " + CommandSync.Sent, _dim);
+                    GUILayout.Label("乘员交互 发出 " + InteractionSync.Sent + " · 收到 " + InteractionSync.Applied
+                        + " · 待重试 " + InteractionSync.PendingCount + " / 失败 " + InteractionSync.Failed, _dim);
+                    GUILayout.Label("机库/组员 发出 " + ConfigSync.CrewSent + " · 收到 " + ConfigSync.CrewApplied
+                        + " · 待处理 " + ConfigSync.DeferredCount + " / 失败 " + ConfigSync.CrewFailed, _dim);
+                    GUILayout.Label("周期对账 发出 " + PeriodicSync.Sent + " · 收到 " + PeriodicSync.Applied
+                        + " / 失败 " + PeriodicSync.Failures, _dim);
+                    GUILayout.Label("远端弹药 炸弹 标记 " + OrdnanceSync.MarkedBombs + " · 抑制 " + OrdnanceSync.SuppressedBombs
+                        + " · 火箭 抑制 " + OrdnanceSync.SuppressedRockets
+                        + " · 待重放 " + ActionSync.PendingActionCount, _dim);
                     GUILayout.Label("战斗 伤害 收到 " + CombatSync.DmgIn + " · 结算 应用 " + CombatSync.WorldIn
                         + " · 标记 收到 " + CombatSync.TagIn + " · 航向 收到 " + CombatSync.NavIn, _dim);
+                    // v1.3.14: fighter-hit routing (v1.3.10), target list incl. boats (v1.3.11), bomb load (v1.3.12)
+                    GUILayout.Label("敌机 命中上报 " + CombatSync.FighterHitOut + " · 目标 列表 " + CombatSync.TargetListCount
+                        + " · 弹舱配置 发出 " + ConfigSync.BombLoadSent, _dim);
                     GUILayout.Label("机体 受伤 发出 " + UnitSync.HullOut + " · 弹仓 收到 " + UnitSync.BombIn
                         + " · 炮塔 收到 " + UnitSync.GunIn, _dim);
                     GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
@@ -632,19 +916,41 @@ namespace Coop
                     GUILayout.Label("状态包 收到 " + _guest.StatesReceived + " / 应用 " + StateSync.Applied, _dim);
                     GUILayout.Label("指令 发出 " + CommandSync.Sent + " · 操作 发出 " + ActionSync.Sent
                         + " / 收到 " + ActionSync.Applied, _dim);
+                    GUILayout.Label("乘员交互 发出 " + InteractionSync.Sent + " · 收到 " + InteractionSync.Applied
+                        + " · 待重试 " + InteractionSync.PendingCount + " / 失败 " + InteractionSync.Failed, _dim);
+                    GUILayout.Label("机库/组员 发出 " + ConfigSync.CrewSent + " · 收到 " + ConfigSync.CrewApplied
+                        + " · 待处理 " + ConfigSync.DeferredCount + " / 失败 " + ConfigSync.CrewFailed, _dim);
+                    GUILayout.Label("周期对账 收到 " + PeriodicSync.Applied + " / 失败 " + PeriodicSync.Failures, _dim);
+                    GUILayout.Label("远端弹药 炸弹 标记 " + OrdnanceSync.MarkedBombs + " · 抑制 " + OrdnanceSync.SuppressedBombs
+                        + " · 火箭 抑制 " + OrdnanceSync.SuppressedRockets
+                        + " · 待重放 " + ActionSync.PendingActionCount, _dim);
                     GUILayout.Label("战斗 伤害 发出 " + CombatSync.DmgOut + " · 血量 应用 " + CombatSync.WorldIn
                         + " · 标记 发出 " + CombatSync.TagOut + " · 目标 " + CombatSync.ObjIn, _dim);
+                    // v1.3.14: guest fighter-hit routing + target list + bomb load
+                    GUILayout.Label("敌机 本机命中忽略 " + CombatSync.FighterHitDropped + " · 幽灵本地 " + CombatSync.FighterHitGhost
+                        + " · 断流放行 " + CombatSync.FighterHitLocal + " · 目标 列表 " + CombatSync.TargetListCount
+                        + " · 弹舱配置 收到 " + ConfigSync.BombLoadApplied, _dim);
                     GUILayout.Label("机体 受伤 应用 " + UnitSync.HullIn + " · 弹仓 应用 " + UnitSync.BombIn
                         + " · 炮塔 应用 " + UnitSync.GunIn, _dim);
                     GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
                         + " · 对账 " + AbilitySync.StatesIn, _dim);
                 }
+                // v1.2.8: the current session state at a glance (field debugging)
+                if (listening && _lastSessionPhase != 255)
+                    GUILayout.Label("会话 主机 phase=" + _lastSessionPhase + " mode=" + _lastSessionMode
+                        + " slot=" + _lastSessionSlot + " variant=" + (_lastSessionVariant ?? "")
+                        + " ref=" + (SessionSync.MissionRef ?? ""), _dim);
+                else if (guestConnected && SessionSync.GuestApplied > 0)
+                    GUILayout.Label("会话 已应用 " + SessionSync.StateSummary(), _dim);
+
                 GUILayout.Label("会话 去重 " + SessionSync.DuplicateIgnored
                     + " · 任务跟随跳过 " + SessionSync.MissionSkipped
                     + " · 暂停守护 " + PauseFix.GuardFixes, _dim);
             }
 
-            GUILayout.FlexibleSpace();
+            // (v1.2.9: no vertical FlexibleSpace here — an auto-sized GUILayout.Window
+            // has no spare height to distribute; a fixed spacer keeps the footer tight)
+            GUILayout.Space(8);
             GUILayout.Label("最多 " + (NetHost.MaxClients + 1) + " 人：1 个房主 + "
                 + NetHost.MaxClients + " 位加入者，共用同一架飞机。\n"
                 + "房主选存档 → 所有人进同一机库 → 只有房主能开始任务。\n"
@@ -679,6 +985,17 @@ namespace Coop
         {
             try
             {
+                // v1.0.8: do not announce a new session state while the host's own
+                // level load is still running. Publishing phase=2 mid-load made the
+                // guest start its mission load while the host was still settling
+                // (fade / BlockButtons / input state) — wait until the host is done.
+                try
+                {
+                    if (Singleton<GameFlow>.Instance.IsLoading())
+                        return;
+                }
+                catch { }
+
                 string scene = "";
                 try { scene = SceneManager.GetActiveScene().name; } catch { }
 
@@ -702,10 +1019,14 @@ namespace Coop
                 int slot = -1;
                 try { slot = Singleton<SaveDataContainer>.Instance.GetCurrentSlot(); } catch { }
 
+                // v1.2.2: the endless pack (variant) is part of the session state too.
+                string variant = SessionSync.EndlessVariantName();
+
                 bool changed = scene != _lastSessionScene
                     || phase != _lastSessionPhase
                     || mode != _lastSessionMode
-                    || slot != _lastSessionSlot;
+                    || slot != _lastSessionSlot
+                    || variant != _lastSessionVariant;
 
                 if (changed)
                 {
@@ -713,6 +1034,7 @@ namespace Coop
                     _lastSessionPhase = phase;
                     _lastSessionMode = mode;
                     _lastSessionSlot = slot;
+                    _lastSessionVariant = variant;
                     SessionSync.PublishFromScene();
                 }
             }
@@ -722,10 +1044,125 @@ namespace Coop
             }
         }
 
+        /// <summary>
+        /// v1.3.18: write a diagnostics report next to the plugin (BepInEx/CoopDiag.txt)
+        /// so a tester can send one file instead of screenshots + log hunting.
+        /// </summary>
+        private void ExportDiagnostics()
+        {
+            try
+            {
+                string pluginDir = "";
+                try { pluginDir = System.IO.Path.GetDirectoryName(typeof(CoopPlugin).Assembly.Location) ?? ""; } catch { }
+                if (string.IsNullOrEmpty(pluginDir))
+                {
+                    SetStatus("导出诊断失败：找不到插件目录", 4f);
+                    return;
+                }
+                string bepDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(pluginDir, ".."));
+                string outPath = System.IO.Path.Combine(bepDir, "CoopDiag.txt");
+                System.IO.File.WriteAllText(outPath, BuildDiagText(bepDir), new System.Text.UTF8Encoding(false));
+                Log.LogInfo("Diagnostics written to " + outPath);
+                SetStatus("诊断已写入 " + outPath, 5f);
+            }
+            catch (Exception e)
+            {
+                SetStatus("导出诊断失败: " + e.Message, 5f);
+            }
+        }
+
+        private string BuildDiagText(string bepDir)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Bomber Crew Co-op 诊断报告");
+            sb.AppendLine("version   : " + PluginVersion + " (protocol v" + NetIo.PROTOCOL_VERSION + ")");
+            sb.AppendLine("time      : " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            sb.AppendLine("role      : " + (IsHost ? "HOST" : (IsGuest ? "GUEST" : "offline")));
+            try
+            {
+                string scene = SceneManager.GetActiveScene().name;
+                sb.AppendLine("scene     : " + scene + " (loading=" + SessionSync.IsLoading() + ")");
+            }
+            catch { }
+            sb.AppendLine("listen    : " + (_host != null && _host.Listening) + " clients=" + (_host != null ? _host.ClientCount : -1)
+                + " port=" + _port.Value);
+            sb.AppendLine("guest     : connected=" + (_guest != null && _guest.Connected)
+                + " connecting=" + (_guest != null && _guest.Connecting)
+                + " id=" + (_guest != null ? _guest.ClientId : -1)
+                + " host=" + (_guest != null ? _guest.HostIp : "")
+                + " lastError=" + (_guest != null ? _guest.LastError : ""));
+            sb.AppendLine("session   : host phase=" + _lastSessionPhase + " mode=" + _lastSessionMode
+                + " slot=" + _lastSessionSlot + " variant=" + ((_lastSessionVariant ?? "").Replace("\0", ""))
+                + " ref=" + (SessionSync.MissionRef ?? ""));
+            try { sb.AppendLine("sessionNow: " + SessionSync.StateSummary()); } catch { }
+            sb.AppendLine("sessionSt : hostSent=" + SessionSync.HostSent + " guestApplied=" + SessionSync.GuestApplied
+                + " duplicateIgnored=" + SessionSync.DuplicateIgnored + " missionSkipped=" + SessionSync.MissionSkipped
+                + " sceneWarn=" + (StateSync.LastSceneWarning ?? ""));
+            sb.AppendLine("net       : statesSent=" + (_host != null ? _host.StatesSent : 0)
+                + " statesDropped=" + (_host != null ? _host.StatesDropped : 0)
+                + " statesReceived=" + (_guest != null ? _guest.StatesReceived : 0)
+                + " stateApplied=" + StateSync.Applied);
+            sb.AppendLine("command   : sent=" + CommandSync.Sent + " applied=" + CommandSync.Applied + " failed=" + CommandSync.Failed);
+            sb.AppendLine("action    : sent=" + ActionSync.Sent + " applied=" + ActionSync.Applied + " failed=" + ActionSync.Failed
+                + " pending=" + ActionSync.PendingActionCount + " fuelDir=" + ActionSync.FuelTransferDir);
+            sb.AppendLine("interact  : sent=" + InteractionSync.Sent + " applied=" + InteractionSync.Applied
+                + " failed=" + InteractionSync.Failed + " retried=" + InteractionSync.Retried + " pending=" + InteractionSync.PendingCount);
+            sb.AppendLine("config    : sent=" + ConfigSync.Sent + " applied=" + ConfigSync.Applied + " failed=" + ConfigSync.Failed
+                + " crewSent=" + ConfigSync.CrewSent + " crewApplied=" + ConfigSync.CrewApplied + " crewFailed=" + ConfigSync.CrewFailed
+                + " crewDeferred=" + ConfigSync.CrewDeferred + " crewPending=" + ConfigSync.DeferredCount
+                + " bombLoadSent=" + ConfigSync.BombLoadSent + " bombLoadApplied=" + ConfigSync.BombLoadApplied);
+            sb.AppendLine("periodic  : sent=" + PeriodicSync.Sent + " applied=" + PeriodicSync.Applied + " failures=" + PeriodicSync.Failures);
+            sb.AppendLine("ordnance  : markedBombs=" + OrdnanceSync.MarkedBombs + " suppressedBombs=" + OrdnanceSync.SuppressedBombs
+                + " suppressedRockets=" + OrdnanceSync.SuppressedRockets);
+            sb.AppendLine("combat    : dmgOut=" + CombatSync.DmgOut + " dmgIn=" + CombatSync.DmgIn + " worldIn=" + CombatSync.WorldIn
+                + " tagOut=" + CombatSync.TagOut + " tagIn=" + CombatSync.TagIn + " navOut=" + CombatSync.NavOut
+                + " navIn=" + CombatSync.NavIn + " objIn=" + CombatSync.ObjIn + " failures=" + CombatSync.Failures);
+            sb.AppendLine("fighters  : hitOut(host)=" + CombatSync.FighterHitOut + " hitDropped(guest)=" + CombatSync.FighterHitDropped
+                + " hitGhost=" + CombatSync.FighterHitGhost + " hitLocalFailOpen=" + CombatSync.FighterHitLocal
+                + " targetList=" + CombatSync.TargetListCount);
+            sb.AppendLine("unit      : hullOut=" + UnitSync.HullOut + " hullIn=" + UnitSync.HullIn + " bombIn=" + UnitSync.BombIn
+                + " gunIn=" + UnitSync.GunIn + " failures=" + UnitSync.Failures
+                + " sinceHostPacket=" + UnitSync.SinceHostPacket.ToString("0.00"));
+            sb.AppendLine("ability   : startsOut=" + AbilitySync.StartsOut + " startsIn=" + AbilitySync.StartsIn
+                + " statesIn=" + AbilitySync.StatesIn + " cancelOut=" + AbilitySync.CancelOut
+                + " cancelIn=" + AbilitySync.CancelIn + " failures=" + AbilitySync.Failures);
+            sb.AppendLine("pause     : guardFixes=" + PauseFix.GuardFixes);
+            try
+            {
+                var logPath = System.IO.Path.Combine(bepDir, "LogOutput.log");
+                if (System.IO.File.Exists(logPath))
+                {
+                    string[] lines = System.IO.File.ReadAllLines(logPath);
+                    int from = Math.Max(0, lines.Length - 120);
+                    sb.AppendLine();
+                    sb.AppendLine("---- LogOutput.log (last " + (lines.Length - from) + " of " + lines.Length + " lines) ----");
+                    for (int i = from; i < lines.Length; i++) sb.AppendLine(lines[i]);
+                }
+            }
+            catch (Exception e) { sb.AppendLine("(log tail unavailable: " + e.Message + ")"); }
+            return sb.ToString();
+        }
+
         private void OnLevelWasLoaded(int level)
         {
             StateSync.LastSceneWarning = "";
             // New scene: every object binding cached for the old mission is gone.
+            ActionSync.ResetSceneState();
+            // Old-mission interaction retries are dropped only once we are back in a
+            // stable non-mission scene; an order that arrived while the guest was
+            // still loading the mission must survive the RepoolingScene load.
+            try
+            {
+                string loadedScene = SceneManager.GetActiveScene().name;
+                if (!SessionSync.IsTransientScene(loadedScene) && !loadedScene.Contains("Mission"))
+                {
+                    InteractionSync.Reset();
+                    // v1.1.3: semantic actions queued for a bomber that never spawned
+                    // in the old mission must not fire in the next one.
+                    ActionSync.ClearPendingActions();
+                }
+            }
+            catch { }
             CombatSync.ResetCache();
             // Host: publish immediately, but ONLY if the session state really
             // changed. v1.0.0 forced the change detector here, which emitted a

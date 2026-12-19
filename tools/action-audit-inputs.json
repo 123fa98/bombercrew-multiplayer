@@ -462,10 +462,11 @@
    "cls": "GameFlow",
    "method": "GoToMission",
    "sig": [
-    "CampaignStructure.CampaignMission"
+    "CampaignStructure.CampaignMission",
+    "bool"
    ],
    "patchClass": "P_GameFlow_GoToMission",
-   "prefix": "CampaignStructure.CampaignMission campaignMission"
+   "prefix": "CampaignStructure.CampaignMission campaignMission, bool fromAirbase"
   },
   {
    "file": "SessionHooks.cs",
@@ -492,6 +493,464 @@
    "method": "GoToAirbaseBasic",
    "sig": [],
    "patchClass": "P_GameFlow_GoToAirbaseBasic",
+   "prefix": ""
+  },
+  {
+   "file": "InteractionSync.cs",
+   "line": 0,
+   "cls": "ContextControl",
+   "method": "DoInteraction",
+   "sig": [
+    "InteractiveItem.Interaction",
+    "InteractiveItem"
+   ],
+   "patchClass": "P_DoInteraction",
+   "prefix": "ContextControl __instance, InteractiveItem.Interaction interaction, InteractiveItem item"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "Station",
+   "method": "SetLockedInStation",
+   "sig": [
+    "bool"
+   ],
+   "patchClass": "P_StationLock",
+   "prefix": "Station __instance, bool locked"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "EngineerStationPanel",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_EngineerPanel_Transfer",
+   "prefix": "EngineerStationPanel __instance"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "MissionSpeedControls",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_MissionSpeed_KeyToggle",
+   "prefix": "MissionSpeedControls __instance"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 0,
+   "cls": "BomberCamera",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_BomberCamera_YawWrap",
+   "prefix": "BomberCamera __instance"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "SaveData",
+   "method": "AddNewCrewman",
+   "sig": [
+    "Crewman"
+   ],
+   "patchClass": "P_SaveData_AddNewCrewman",
+   "prefix": "Crewman crewman"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "TrainSecondarySkill",
+   "sig": [
+    "Crewman.SpecialisationSkill"
+   ],
+   "patchClass": "P_Crewman_TrainSecondarySkill",
+   "prefix": "Crewman __instance, Crewman.SpecialisationSkill skill"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "RemoveSecondarySkill",
+   "sig": [],
+   "patchClass": "P_Crewman_RemoveSecondarySkill",
+   "prefix": "Crewman __instance"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetFirstName",
+   "sig": [
+    "string"
+   ],
+   "patchClass": "P_Crewman_SetFirstName",
+   "prefix": "Crewman __instance, string newName"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetSurname",
+   "sig": [
+    "string"
+   ],
+   "patchClass": "P_Crewman_SetSurname",
+   "prefix": "Crewman __instance, string newName"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetHairVariation",
+   "sig": [
+    "int"
+   ],
+   "patchClass": "P_Crewman_SetHairVariation",
+   "prefix": "Crewman __instance, int index"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetHairColor",
+   "sig": [
+    "int"
+   ],
+   "patchClass": "P_Crewman_SetHairColor",
+   "prefix": "Crewman __instance, int index"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetSkinTone",
+   "sig": [
+    "int"
+   ],
+   "patchClass": "P_Crewman_SetSkinTone",
+   "prefix": "Crewman __instance, int index"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetMouthType",
+   "sig": [
+    "int"
+   ],
+   "patchClass": "P_Crewman_SetMouthType",
+   "prefix": "Crewman __instance, int index"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetEyes",
+   "sig": [
+    "int"
+   ],
+   "patchClass": "P_Crewman_SetEyes",
+   "prefix": "Crewman __instance, int index"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "SetFacialHairVariation",
+   "sig": [
+    "int"
+   ],
+   "patchClass": "P_Crewman_SetFacialHairVariation",
+   "prefix": "Crewman __instance, int val"
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "Crewman",
+   "method": "ChangeBodyType",
+   "sig": [],
+   "patchClass": "P_Crewman_ChangeBodyType",
+   "prefix": ""
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "BomberUpgradeConfig",
+   "method": "SetName",
+   "sig": [
+    "string"
+   ],
+   "patchClass": "P_BomberUpgrade_SetName",
+   "prefix": "string nameIn"
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 0,
+   "cls": "GameFlow",
+   "method": "ToDebrief",
+   "sig": [],
+   "patchClass": "P_GameFlow_ToDebrief",
+   "prefix": ""
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 0,
+   "cls": "DebriefingScreen",
+   "method": "OnExitClick",
+   "sig": [],
+   "patchClass": "P_DebriefingScreen_OnExitClick",
+   "prefix": ""
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 0,
+   "cls": "GameFlow",
+   "method": "ReturnToMainMenu",
+   "sig": [],
+   "patchClass": "P_GameFlow_ReturnToMainMenu",
+   "prefix": ""
+  },
+  {
+   "file": "SessionHooks.cs",
+   "line": 0,
+   "cls": "EndlessDebriefingScreen",
+   "method": "OnExitDebrief",
+   "sig": [],
+   "patchClass": "P_EndlessDebriefingScreen_OnExitDebrief",
+   "prefix": ""
+  },
+  {
+   "file": "OrdnanceSync.cs",
+   "line": 0,
+   "cls": "ProjectileEffectRocketHomingPlayer",
+   "method": "TriggerEffect",
+   "sig": [
+    "Vector3",
+    "Vector3",
+    "float",
+    "float",
+    "LayerMask",
+    "Vector3",
+    "object",
+    "ProjectileType"
+   ],
+   "patchClass": "P_Rocket_TriggerEffect",
+   "prefix": ""
+  },
+  {
+   "file": "OrdnanceSync.cs",
+   "line": 0,
+   "cls": "ExternalDamageExplicit",
+   "method": "DoDamage",
+   "sig": [
+    "float"
+   ],
+   "patchClass": "P_ExternalDamage_DoDamageFloat",
+   "prefix": "ExternalDamageExplicit __instance"
+  },
+  {
+   "file": "OrdnanceSync.cs",
+   "line": 0,
+   "cls": "ExternalDamageExplicit",
+   "method": "DoDamage",
+   "sig": [],
+   "patchClass": "P_ExternalDamage_DoDamageNoArg",
+   "prefix": "ExternalDamageExplicit __instance",
+   "explicitSig": true
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "MissionSpeedControls",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_MissionSpeed_Slowdown",
+   "prefix": ""
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "FireArea",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_FireArea_Update",
+   "prefix": "FireArea __instance"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "FireArea",
+   "method": "StartFire",
+   "sig": [
+    "int"
+   ],
+   "patchClass": "P_FireArea_StartFire",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "BomberFuselageSection",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "Engine",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "FuelTank",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "FuelTankCombinationSystemDamage",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "HydraulicsTank",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "OxygenTank",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "ElectricalSystem",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "LandingGearSingle",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "UnitSync.cs",
+   "line": 0,
+   "cls": "CrewmanAvatar",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "HullPrefix (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "AbilitySync.cs",
+   "line": 0,
+   "cls": "SkillRefreshTimer.SkillTimer",
+   "method": "Start",
+   "sig": [
+    "float",
+    "float"
+   ],
+   "patchClass": "AbilityPatches.Start (dynamic)",
+   "prefix": ""
+  },
+  {
+   "file": "AbilitySync.cs",
+   "line": 0,
+   "cls": "SkillRefreshTimer.SkillTimer",
+   "method": "FinishEarly",
+   "sig": [],
+   "patchClass": "AbilityPatches.Cancel (dynamic)",
+   "prefix": "",
+   "explicitSig": true
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 0,
+   "cls": "BombBoat",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "P_BombBoatDamage",
+   "prefix": ""
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 0,
+   "cls": "FriendlyBoat",
+   "method": "DamageGetPassthrough",
+   "sig": [
+    "float",
+    "DamageSource"
+   ],
+   "patchClass": "P_FriendlyBoatDamage",
+   "prefix": ""
+  },
+  {
+   "file": "ConfigSync.cs",
+   "line": 0,
+   "cls": "BombBay",
+   "method": "SetBombLoadType",
+   "sig": [
+    "BombLoadConfig"
+   ],
+   "patchClass": "P_BombBay_SetBombLoadType",
    "prefix": ""
   }
  ],
@@ -603,6 +1062,348 @@
    "line": 485,
    "cls": "RaycastGunTurret",
    "field": "m_firing"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "EngineerStationPanel",
+   "field": "m_transferLtoR"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "EngineerStationPanel",
+   "field": "m_transferRtoL"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "ContextControl",
+   "field": "m_currentUIPanel"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "Station",
+   "field": "m_isLockedInStation"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "MissionSpeedControls",
+   "field": "m_currentSpeed"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "MissionSpeedControls",
+   "field": "m_isDoingSlowdown"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "MissionSpeedControls",
+   "field": "m_slowdownAmountRemaining"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "MissionSpeedControls",
+   "field": "m_maxSlowdownTime"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "FuelTank",
+   "field": "m_fuelLevel"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "FuelTank",
+   "field": "m_isLeaking"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "StationFlightEngineer",
+   "field": "m_numExtinguishesLeft"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "StationGunner",
+   "field": "m_missileLauncher"
+  },
+  {
+   "file": "ActionSync.cs",
+   "line": 0,
+   "cls": "StationGunner",
+   "field": "m_previousTarget"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 0,
+   "cls": "MissionCoordinator",
+   "field": "m_abortedMission"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "BomberMissileLauncher",
+   "field": "m_numMissiles"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "BomberMissileLauncher",
+   "field": "m_currentMissileIndex"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "BomberMissileLauncher",
+   "field": "m_missileHierarchies"
+  },
+  {
+   "file": "OrdnanceSync.cs",
+   "line": 0,
+   "cls": "BombLoad",
+   "field": "m_bombs"
+  },
+  {
+   "file": "OrdnanceSync.cs",
+   "line": 0,
+   "cls": "BombLoad",
+   "field": "m_bombRacks"
+  },
+  {
+   "file": "OrdnanceSync.cs",
+   "line": 0,
+   "cls": "BombLoad.BombRack",
+   "field": "m_useOrderingImportant"
+  },
+  {
+   "file": "OrdnanceSync.cs",
+   "line": 0,
+   "cls": "BombLoad.BombRack",
+   "field": "m_reliesOnIndex"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "EndlessModeGameFlow",
+   "field": "m_allVariants"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "EndlessModeGameFlow",
+   "field": "m_defaultVariant"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "GameFlow",
+   "field": "m_defaultGameMode"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "StartScreen",
+   "field": "m_gameModeStandard"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "EndlessModePackSelect",
+   "field": "m_defaultGameMode"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "EndlessModePackSelect",
+   "field": "m_dlcToLookFor"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "EndlessModePackSelect",
+   "field": "m_dlcToLookFor2"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "CampaignModePackSelect",
+   "field": "m_defaultGameMode"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "CampaignModePackSelect",
+   "field": "m_dlcToLookFor"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "GameFlow",
+   "field": "m_initialMission"
+  },
+  {
+   "file": "SessionSync.cs",
+   "line": 0,
+   "cls": "GameFlow",
+   "field": "m_initialMissionBombLoadConfig"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "AmmoFeed",
+   "field": "m_currentAmmo"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "AmmoFeed",
+   "field": "m_numBelts"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "AmmoFeed",
+   "field": "m_isInfinite"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "Engine",
+   "field": "m_isOnFire"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "Engine",
+   "field": "m_fireAmount"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "Engine",
+   "field": "m_engineFireFX"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "Engine",
+   "field": "m_fireFXInstance"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "Engine",
+   "field": "m_engineMesh"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "FireOverview",
+   "field": "m_allInteractiveFireAreas"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "FireArea",
+   "field": "m_fireIntensity"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "FireArea",
+   "field": "m_fireCentreNumber"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "FireArea",
+   "field": "m_effectScaler"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "HydraulicsTank",
+   "field": "m_isUnreliable"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "HydraulicsTank",
+   "field": "m_unreliableTimer"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "OxygenTank",
+   "field": "m_isUnreliable"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "OxygenTank",
+   "field": "m_unreliableTimer"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "ElectricalSystem",
+   "field": "m_isUnreliable"
+  },
+  {
+   "file": "ForceSync.cs",
+   "line": 0,
+   "cls": "ElectricalSystem",
+   "field": "m_unreliableTimer"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 0,
+   "cls": "BomberCamera",
+   "field": "m_currentZoomLevel"
+  },
+  {
+   "file": "StateSync.cs",
+   "line": 0,
+   "cls": "BomberCamera",
+   "field": "m_zoomLevels"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "EndlessModeGameFlow.EndlessModeResult",
+   "field": "m_waveReached"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "EndlessModeGameFlow.EndlessModeResult",
+   "field": "m_wavesActuallyCompleted"
+  },
+  {
+   "file": "PeriodicSync.cs",
+   "line": 0,
+   "cls": "EndlessModeGameFlow.EndlessModeResult",
+   "field": "m_totalScore"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 0,
+   "cls": "BombBoat",
+   "field": "m_startingHealth"
+  },
+  {
+   "file": "CombatSync.cs",
+   "line": 0,
+   "cls": "FriendlyBoat",
+   "field": "m_startingHealth"
   }
  ],
  "methods": [

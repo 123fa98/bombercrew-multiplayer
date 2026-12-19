@@ -8,7 +8,7 @@
     python tools/release.py [--notes-file NOTES.md] [--draft]
 
 做的事情：
-  1. 从 BomberCrewDualMouse.csproj 读 <Version>
+  1. 从 BomberCrewMultiplayer.csproj 读 <Version>
   2. 找到 dist/BomberCrew联机Mod_v<版本>.zip（没有就先跑 tools/pack.py）
   3. 建 tag + release（已存在则复用）
   4. 上传 zip 作为 Release 附件（已存在同名附件则先删后传）
@@ -28,12 +28,12 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OWNER_REPO = "123fa98/bombercrew-mutilplayer"
+OWNER_REPO = "123fa98/bombercrew-multiplayer"
 API = "https://api.github.com"
 
 
 def read_version():
-    csproj = os.path.join(ROOT, "BomberCrewDualMouse", "BomberCrewDualMouse.csproj")
+    csproj = os.path.join(ROOT, "BomberCrewMultiplayer", "BomberCrewMultiplayer.csproj")
     text = open(csproj, encoding="utf-8").read()
     m = re.search(r"<Version>([^<]+)</Version>", text)
     if not m:

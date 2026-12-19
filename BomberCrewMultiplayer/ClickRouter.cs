@@ -158,8 +158,6 @@ namespace Coop
     internal class PointerPlayer
     {
         public string Name = "";
-        public Vector2 Cursor;         // Unity screen coords (origin bottom-left)
-        public bool HasCursor;
         public CrewmanAvatar Selected;
 
         public void SetSelected(CrewmanAvatar a)

@@ -10,7 +10,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>none</DebugType>
-    <Version>1.0.2</Version>
+    <Version>1.3.20</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,18 +32,22 @@
     <Compile Include="Sync\CombatSync.cs" />
     <Compile Include="Sync\UnitSync.cs" />
     <Compile Include="Sync\AbilitySync.cs" />
+    <Compile Include="Sync\InteractionSync.cs" />
+    <Compile Include="Sync\PeriodicSync.cs" />
+    <Compile Include="Sync\OrdnanceSync.cs" />
     <Compile Include="Sync\SessionSync.cs" />
     <Compile Include="Sync\SessionHooks.cs" />
     <Compile Include="Sync\ConfigSync.cs" />
+    <Compile Include="Sync\ForceSync.cs" />
     <Compile Include="Sync\PauseFix.cs" />
   </ItemGroup>
 
   <!--
     每次 Build 成功后自动安装：
-      1) 拷到游戏的 BepInEx\plugins
+      1) 拷到游戏目录 BepInEx\plugins
       2) 同时刷新 dist/BomberCrew联机Mod_v<版本> 里的插件副本
 
-    游戏路径默认 D:\steam\steamapps\common\BomberCrew，
+    游戏路径默认 D:\steam\steamapps\common\BomberCrew。
     换机器/换盘时用 -p:GameDir="X:\...\BomberCrew" 覆盖，或设环境变量 BOMBERCREW_DIR。
   -->
   <PropertyGroup>
@@ -64,6 +68,10 @@
     <Warning Condition="!Exists('$(GameDir)')"
              Text="找不到游戏目录 $(GameDir)，已跳过安装。用 -p:GameDir=&quot;路径&quot; 指定。" />
     <MakeDir Directories="$(GamePluginDir)" Condition="Exists('$(GameDir)') and !Exists('$(GamePluginDir)')" />
+
+    <!-- 改名后同 GUID 的旧程序集若与新程序集并存会重复加载插件，安装新版时清掉旧名 DLL。 -->
+    <Delete Condition="Exists('$(GameDir)')" Files="$(GamePluginDir)\BomberCrewDualMouse.dll" />
+
     <Copy Condition="Exists('$(GameDir)')"
           SourceFiles="$(TargetPath)" DestinationFiles="$(_GameDll)"
           ContinueOnError="WarnAndContinue">
@@ -75,6 +83,7 @@
              Text="[联机Mod] 已安装到游戏: $(_GameDll)" />
 
     <!-- 发布包目录（存在才刷） -->
+    <Delete Condition="Exists('$(DistDir)')" Files="$(DistDir)\BepInEx\plugins\BomberCrewDualMouse.dll" />
     <Copy Condition="Exists('$(DistDir)')"
           SourceFiles="$(TargetPath)" DestinationFiles="$(_DistDll)"
           ContinueOnError="WarnAndContinue" />

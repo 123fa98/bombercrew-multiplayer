@@ -108,6 +108,9 @@ namespace Coop
                     _bombCache = null;
                     _gunCacheOwner = "";
                     _gunCacheAge = 999f;
+                    // v1.1.6: object ids can be reused in the next mission — drop
+                    // remote-ordnance markings whenever the bomber changes.
+                    OrdnanceSync.Clear();
                 }
                 if (bomber == null) return;
 
@@ -194,18 +197,53 @@ namespace Coop
             CoopPlugin p = Plugin();
             if (p == null) return true;
 
-            // Both host and guest record the hit for broadcast. The host applies it
-            // locally (return true); the guest uploads it (return false).
+            // v1.3.3 hull policy:
+            //   * HOST applies every hit locally and broadcasts it (single source).
+            //   * GUEST applies nothing locally (the host's broadcast arrives) and
+            //     uploads ONLY hits caused by its OWN ordnance (its bombs / its
+            //     rocket — since v1.1.6 the peer's replayed copies deal no damage,
+            //     so the sender's blast is the only copy that exists).
+            //     Enemy fire / flak / collisions / fire DoT are simulated on the
+            //     host as well; uploading the guest's duplicate of those made enemy
+            //     damage count roughly twice (and flooded the hull channel).
+            bool ownOrdnance = OrdnanceSync.LocalBlastFrame == Time.frameCount;
+
             GameObject bomber = CommandSync.Bomber();
-            if (bomber != null && _hullQueue.Count < MaxHullPerPacket * 4)
+            if (bomber != null && (p.IsHost || ownOrdnance))
             {
-                HullHit hit = new HullHit();
-                hit.Path = ItemPath.Rel(bomber.transform, victim.transform);
-                hit.Amount = amount;
-                byte t = 0;
-                try { if (ds != null) t = (byte)(int)ds.m_damageType; } catch { }
-                hit.Type = t;
-                _hullQueue.Add(hit);
+                byte t0 = 0;
+                try { if (ds != null) t0 = (byte)(int)ds.m_damageType; } catch { }
+
+                // v1.3.2: fire damage arrives every frame for every part inside a
+                // burning area (FireArea.Update -> DamageUtils, ~60 hits/s per part).
+                // Queueing each one would flood the 24-per-0.1s hull batch (hits
+                // start to be dropped) and spam the wire. Merge fire-type hits per
+                // part inside the current batch window instead; the total applied on
+                // the peer is identical.
+                string path0 = null;
+                try { path0 = ItemPath.Rel(bomber.transform, victim.transform); } catch { }
+                bool merged = false;
+                if (t0 == (byte)DamageSource.DamageType.Fire && path0 != null)
+                {
+                    for (int i = 0; i < _hullQueue.Count; i++)
+                    {
+                        HullHit q = _hullQueue[i];
+                        if (q.Type == t0 && q.Path == path0)
+                        {
+                            q.Amount += amount;
+                            merged = true;
+                            break;
+                        }
+                    }
+                }
+                if (!merged && _hullQueue.Count < MaxHullPerPacket * 4)
+                {
+                    HullHit hit = new HullHit();
+                    hit.Path = path0;
+                    hit.Amount = amount;
+                    hit.Type = t0;
+                    _hullQueue.Add(hit);
+                }
             }
 
             if (p.IsHost)
@@ -217,6 +255,7 @@ namespace Coop
             // the host stopped talking so a lone guest is not invulnerable.
             return SinceHostPacket > 3f;
         }
+
 
         private static void FlushHull()
         {

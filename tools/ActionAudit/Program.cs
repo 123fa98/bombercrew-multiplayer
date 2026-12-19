@@ -87,6 +87,8 @@ class ActionAudit
             var sig = t.GetProperty("sig").EnumerateArray().Select(x => Norm(x.GetString())).ToArray();
             string patchClass = t.GetProperty("patchClass").GetString();
             string prefix = t.GetProperty("prefix").GetString();
+            bool explicitSig = false;
+            if (t.TryGetProperty("explicitSig", out var es) && es.ValueKind == JsonValueKind.True) explicitSig = true;
 
             var td = FindType(cls);
             if (td == null) { Console.WriteLine($"[MISSING TYPE] {loc} {cls}.{method} ({patchClass})"); fail++; continue; }
@@ -112,7 +114,7 @@ class ActionAudit
             if (chosen.IsAbstract) { Console.WriteLine($"[ABSTRACT TARGET] {loc} {cls}.{method}{sigText} (patching an abstract method has no effect)"); bad = true; }
             // Inherited override + abstract base with the same signature is NOT an overload.
             var distinct = ms.GroupBy(m => string.Join(",", m.Parameters.Select(p => p.ParameterType.FullName))).ToList();
-            if (distinct.Count > 1 && sig.Length == 0)
+            if (distinct.Count > 1 && sig.Length == 0 && !explicitSig)
             {
                 Console.WriteLine($"[AMBIGUOUS] {loc} {cls}.{method} has {distinct.Count} distinct overloads, patch chose {sigText} without declaring a signature");
                 warn++;

@@ -199,6 +199,12 @@ namespace Coop.Net
 
                 if (full)
                 {
+                    // v1.1.8: tell the rejected guest WHY. Closing the socket right
+                    // after writing BYE turned the close into an RST (the guest sends
+                    // HELLO immediately and nobody had read it yet), so the BYE frame
+                    // was discarded and the guest only saw a generic disconnect.
+                    // Write BYE, half-close, briefly drain whatever the guest sent,
+                    // then close cleanly.
                     try
                     {
                         var s = tcp.GetStream();
@@ -208,7 +214,22 @@ namespace Coop.Net
                         s.Flush();
                     }
                     catch { }
-                    try { tcp.Close(); } catch { }
+                    try { tcp.Client.Shutdown(SocketShutdown.Send); } catch { }
+                    // Drain any bytes the guest already sent (its HELLO) on a detached
+                    // thread, then close — this keeps the accept loop responsive and
+                    // avoids turning the close into an RST that would discard BYE.
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try
+                        {
+                            tcp.ReceiveTimeout = 1500;
+                            var s = tcp.GetStream();
+                            var buf = new byte[256];
+                            while (s.Read(buf, 0, buf.Length) > 0) { }
+                        }
+                        catch { }
+                        try { tcp.Close(); } catch { }
+                    });
                     CoopPlugin.Log.LogWarning("Rejected guest: room full (" + MaxClients + " guests)");
                     continue;
                 }

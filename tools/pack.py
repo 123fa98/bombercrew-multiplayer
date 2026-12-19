@@ -14,7 +14,7 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CSPROJ = os.path.join(ROOT, "BomberCrewDualMouse", "BomberCrewDualMouse.csproj")
+CSPROJ = os.path.join(ROOT, "BomberCrewMultiplayer", "BomberCrewMultiplayer.csproj")
 
 
 def read_version():

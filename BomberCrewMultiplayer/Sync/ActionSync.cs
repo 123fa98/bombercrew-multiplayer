@@ -48,6 +48,8 @@ namespace Coop
         public const byte KIND_EMERGENCY_DIVE = 31;   // payload: byte superFlag, float rechargeSeconds
         public const byte KIND_FLAK_EVADE = 32;       // payload: float duration, float rechargeSeconds
         public const byte KIND_PHOTO = 33;            // no payload (uses local bomb aimer)
+        public const byte KIND_FUEL_TRANSFER = 36;    // payload: byte 0=none, 1=L->R, 2=R->L
+        public const byte KIND_STATION_LOCK = 37;     // payload: byte stationIndex, byte locked
 
         /// <summary>True while a remote action is being applied (suppresses re-capture).</summary>
         public static bool Applying;
@@ -63,7 +65,9 @@ namespace Coop
         {
             return (kind >= KIND_ALTITUDE && kind <= KIND_SPEED)
                 || (kind >= KIND_NAV_MARK && kind <= KIND_PHOTO)
-                || kind == KIND_SLOWDOWN;
+                || kind == KIND_SLOWDOWN
+                || kind == KIND_FUEL_TRANSFER
+                || kind == KIND_STATION_LOCK;
         }
 
         public static int Sent;
@@ -75,11 +79,46 @@ namespace Coop
         // receives the command mid-scene-transition).
         private static readonly List<byte[]> _pending = new List<byte[]>();
 
+        /// <summary>
+        /// v1.0.9: drop per-scene state when a level is (un)loaded. Pending semantic
+        /// actions are intentionally KEPT (they are replayed once the new mission's
+        /// bomber exists); the fuel-transfer/panel/speed bookkeeping is reset.
+        /// (InteractionSync pending is cleared separately, only when the new scene is
+        /// a stable non-mission scene — a host order that arrives while the guest is
+        /// still loading the mission must survive the RepoolingScene load.)
+        /// </summary>
+        public static void ResetSceneState()
+        {
+            _transferDir = 0;
+            _loggedPanelDir = 0;
+            _transferPanelFrame = -100;
+            _speedInited = false;
+        }
+
+        /// <summary>
+        /// v1.1.3: drop semantic actions queued for a bomber that will never spawn in
+        /// the current mission (the host moved on: back to airbase / menu, or the
+        /// session ended). Without this, a takeoff/drop queued during the old
+        /// mission's load could fire in the next mission's spawn.
+        /// </summary>
+        public static void ClearPendingActions()
+        {
+            _pending.Clear();
+        }
+
+        public static int PendingActionCount { get { return _pending.Count; } }
+
         /// <summary>Replay any queued actions that were waiting for the bomber to spawn.</summary>
         public static void ReplayPending()
         {
             try
             {
+                // v1.0.9: per-frame lanes that are independent of the bomber queue.
+                InteractionSync.Tick();
+                TickFuelTransfer();
+                // v1.1.0: deferred airbase crew-management ops.
+                ConfigSync.Tick();
+
                 if (_pending.Count == 0) return;
                 if (CommandSync.Bomber() == null) return;
 
@@ -142,6 +181,25 @@ namespace Coop
         private static System.Reflection.FieldInfo _fCurrentSpeed;
         private static bool _slowdownFieldsResolved;
 
+        // v1.0.9: keyboard 1x<->3x speed: MissionSpeedControls.Update calls
+        // SetSpeed(...) directly (button 22), bypassing ToggleFFwd. We read the
+        // private m_targetSpeed after each Update and capture real changes.
+        private static float _lastTargetSpeed;
+        private static bool _speedInited;
+
+        // v1.0.9: fuel transfer (engineer panel L->R / R->L toggles) replication.
+        // The transfer itself lives in EngineerStationPanel.Update (a per-panel
+        // MonoBehaviour), so the peer mirrors the resulting state: its own panel
+        // (if open) is driven by reflection, otherwise a small replica applies the
+        // same formula (rate 1000/s, same UseFuel/PumpFuelIn calls).
+        private static int _transferDir;             // logical state: 0 off, 1 L->R, 2 R->L
+        private static int _loggedPanelDir;          // last panel state observed/sent
+        private static int _transferPanelFrame = -100;
+        private static System.Reflection.FieldInfo _fTransferLtoR;
+        private static System.Reflection.FieldInfo _fTransferRtoL;
+        private static bool _transferFieldsResolved;
+        private static System.Reflection.FieldInfo _fCurrentUIPanel;
+
         private static void ResolveSlowdownFields()
         {
             if (_slowdownFieldsResolved) return;
@@ -197,6 +255,277 @@ namespace Coop
                 }
             }
             catch { }
+        }
+
+        // ------------------------------------------------------------------
+        // v1.0.9: fuel transfer replication (engineer panel toggles)
+        // ------------------------------------------------------------------
+
+        private static void ResolveTransferFields()
+        {
+            if (_transferFieldsResolved) return;
+            _transferFieldsResolved = true;
+            try { _fTransferLtoR = AccessTools.Field(typeof(EngineerStationPanel), "m_transferLtoR"); } catch { }
+            try { _fTransferRtoL = AccessTools.Field(typeof(EngineerStationPanel), "m_transferRtoL"); } catch { }
+            try { _fCurrentUIPanel = AccessTools.Field(typeof(ContextControl), "m_currentUIPanel"); } catch { }
+        }
+
+        private static EngineerStationPanel FindEngineerPanel()
+        {
+            try
+            {
+                ResolveTransferFields();
+                if (_fCurrentUIPanel == null) return null;
+                ContextControl cc = Singleton<ContextControl>.Instance;
+                if (cc == null) return null;
+                GameObject go = _fCurrentUIPanel.GetValue(cc) as GameObject;
+                if (go == null) return null;
+                return go.GetComponent<EngineerStationPanel>();
+            }
+            catch { return null; }
+        }
+
+        private static int PanelTransferDir(EngineerStationPanel panel)
+        {
+            if (panel == null || _fTransferLtoR == null || _fTransferRtoL == null) return 0;
+            try
+            {
+                bool l2r = (bool)_fTransferLtoR.GetValue(panel);
+                if (l2r) return 1;
+                bool r2l = (bool)_fTransferRtoL.GetValue(panel);
+                if (r2l) return 2;
+            }
+            catch { }
+            return 0;
+        }
+
+        private static void SetPanelTransfer(EngineerStationPanel panel, int dir)
+        {
+            if (panel == null || _fTransferLtoR == null || _fTransferRtoL == null) return;
+            try
+            {
+                _fTransferLtoR.SetValue(panel, dir == 1);
+                _fTransferRtoL.SetValue(panel, dir == 2);
+            }
+            catch { }
+        }
+
+        public static void CaptureFuelTransfer(int dir)
+        {
+            if (Applying) return;
+            var w = new PayloadWriter();
+            w.Byte((byte)Mathf.Clamp(dir, 0, 2));
+            SendRaw(KIND_FUEL_TRANSFER, w.ToArray());
+        }
+
+        /// <summary>Postfix of EngineerStationPanel.Update: report local toggle state.</summary>
+        public static void OnEngineerPanelUpdate(EngineerStationPanel panel)
+        {
+            if (Applying) return;
+            if (panel == null) return;
+            ResolveTransferFields();
+            int p = PanelTransferDir(panel);
+            bool fresh = Time.frameCount - _transferPanelFrame > 3;
+            _transferPanelFrame = Time.frameCount;
+
+            if (fresh)
+            {
+                // A freshly opened panel does not know about a transfer that was
+                // ordered from the other machine: adopt the logical state, do not
+                // broadcast it (it is not a local change).
+                if (_transferDir != p)
+                {
+                    SetPanelTransfer(panel, _transferDir);
+                    _loggedPanelDir = _transferDir;
+                }
+                else
+                {
+                    _loggedPanelDir = p;
+                }
+                return;
+            }
+
+            if (p != _loggedPanelDir)
+            {
+                _loggedPanelDir = p;
+                _transferDir = p;
+                CaptureFuelTransfer(p);
+            }
+        }
+
+        /// <summary>Current logical fuel-transfer direction (0 off / 1 L→R / 2 R→L).
+        /// Exposed for ForceSync's full snapshot.</summary>
+        public static int FuelTransferDir { get { return _transferDir; } }
+
+        /// <summary>Apply the received transfer state (from KIND_FUEL_TRANSFER or ForceSync).</summary>
+        public static void ApplyFuelTransferState(int dir)
+        {
+            dir = Mathf.Clamp(dir, 0, 2);
+            _transferDir = dir;
+
+            EngineerStationPanel panel = FindEngineerPanel();
+            if (panel != null)
+            {
+                // Drive the open panel so its own Update performs the transfer.
+                SetPanelTransfer(panel, dir);
+                _loggedPanelDir = dir;
+                _transferPanelFrame = Time.frameCount;
+            }
+            else
+            {
+                _loggedPanelDir = 0;
+            }
+        }
+
+        /// <summary>Per-frame: detect a closed panel and run the replica transfer.</summary>
+        public static void TickFuelTransfer()
+        {
+            ResolveTransferFields();
+
+            bool panelAlive = Time.frameCount - _transferPanelFrame <= 3;
+            if (!panelAlive)
+            {
+                if (_loggedPanelDir != 0)
+                {
+                    _loggedPanelDir = 0;
+                    _transferDir = 0;
+                    if (!Applying)
+                    {
+                        CaptureFuelTransfer(0);
+                        CoopPlugin.Log.LogInfo("FuelTransfer: engineer panel closed -> off");
+                    }
+                }
+                if (_transferDir != 0)
+                    RunReplicaTransfer(_transferDir);
+            }
+        }
+
+        private static void RunReplicaTransfer(int dir)
+        {
+            try
+            {
+                BomberSystems systems = null;
+                try { systems = Singleton<BomberSpawn>.Instance.GetBomberSystems(); } catch { }
+                if (systems == null) return;
+
+                int src = dir == 1 ? 0 : 1;
+                int dst = dir == 1 ? 1 : 0;
+                FuelTank a = null, b = null;
+                try { a = systems.GetFuelTank(src); b = systems.GetFuelTank(dst); } catch { }
+                if (a == null || b == null) return;
+
+                if (a.GetFuelNormalised() > 0f && b.GetFuelNormalised() < 1f)
+                {
+                    // Same numbers as EngineerStationPanel.Update (m_fuelTransferRate 1000).
+                    float num = 1000f * Time.deltaTime;
+                    float num2 = a.UseFuel(num);
+                    float amt = b.PumpFuelIn(num - num2);
+                    a.PumpFuelIn(amt);
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>Postfix of MissionSpeedControls.Update: detect keyboard 1x/3x changes.</summary>
+        public static void OnSpeedControlsUpdate(MissionSpeedControls sc)
+        {
+            ResolveSlowdownFields();
+            if (_fTargetSpeed == null || sc == null) return;
+            float target = 1f;
+            try { target = (float)_fTargetSpeed.GetValue(sc); } catch { return; }
+            if (!_speedInited)
+            {
+                _speedInited = true;
+                _lastTargetSpeed = target;
+                return;
+            }
+            if (Mathf.Abs(target - _lastTargetSpeed) < 0.01f) return;
+
+            float prev = _lastTargetSpeed;
+            _lastTargetSpeed = target;
+
+            // 0.5 / 0.25 are slow-motion (KIND_SLOWDOWN lane); only 1x/3x are
+            // fast-forward toggles.
+            if (target >= 2.5f) CaptureSpeed(target);
+            else if (Mathf.Abs(target - 1f) < 0.01f && prev >= 2.5f) CaptureSpeed(1f);
+        }
+
+        // v1.0.9: missile replay bypasses the peer-side cooldown/target guard so the
+        // launcher's remaining-missile count stays in lockstep (the sender's
+        // FireMissile only captured when its own guard passed).
+        private static System.Reflection.FieldInfo _fMissileLauncher;
+        private static System.Reflection.FieldInfo _fPreviousTarget;
+        private static bool _missileFieldsResolved;
+
+        private static void ReplayMissile(StationGunner g, BomberSystems systems)
+        {
+            // v1.1.6: the rocket spawned here is a replay; its explosion keeps the
+            // visuals but must not deal damage a second time (the sender reports it).
+            OrdnanceSync.BeginRemoteRocket();
+            try { ReplayMissileCore(g, systems); }
+            finally { OrdnanceSync.EndRemoteRocket(); }
+        }
+
+        private static void ReplayMissileCore(StationGunner g, BomberSystems systems)
+        {
+            try
+            {
+                if (!_missileFieldsResolved)
+                {
+                    _missileFieldsResolved = true;
+                    try { _fMissileLauncher = AccessTools.Field(typeof(StationGunner), "m_missileLauncher"); } catch { }
+                    try { _fPreviousTarget = AccessTools.Field(typeof(StationGunner), "m_previousTarget"); } catch { }
+                }
+
+                SkillRefreshTimer.SkillTimer timer = null;
+                try { timer = g.GetMissileTimer(); } catch { }
+
+                // Fast path: the game's own gate works when this side's timer is ready.
+                if (timer == null || timer.CanStart())
+                {
+                    g.FireMissile();
+                    if (timer != null && timer.IsActive()) return;   // fired and timer started
+                }
+
+                // Guard blocked (e.g. the peer's cooldown is a few ms behind the
+                // sender's): fire the launcher directly with this side's local
+                // velocity/target and force the timer, exactly like the sender did.
+                BomberMissileLauncher launcher = null;
+                try
+                {
+                    launcher = _fMissileLauncher != null
+                        ? _fMissileLauncher.GetValue(g) as BomberMissileLauncher : null;
+                }
+                catch { }
+                if (launcher == null) { g.FireMissile(); return; }
+
+                FighterPlane target = null;
+                try
+                {
+                    target = _fPreviousTarget != null ? _fPreviousTarget.GetValue(g) as FighterPlane : null;
+                }
+                catch { }
+
+                Vector3 vel = Vector3.zero;
+                try
+                {
+                    var bs = systems != null ? systems.GetBomberState() : null;
+                    if (bs != null) vel = bs.GetVelocity();
+                }
+                catch { }
+
+                bool fired = false;
+                try { fired = launcher.FireMissile(g, vel, target); } catch { }
+                if (fired && timer != null)
+                {
+                    try { timer.Start(5f, launcher.GetRechargeTime()); } catch { }
+                }
+            }
+            catch (Exception e)
+            {
+                Failed++;
+                if (Failed <= 10) CoopPlugin.Log.LogWarning("Remote missile replay failed: " + e.Message);
+            }
         }
 
         private static StationRadioOperator GetRadio()
@@ -302,7 +631,27 @@ namespace Coop
         public static void CaptureDropBombs()
         {
             if (Applying) return;
-            SendRaw(KIND_DROP_BOMBS, new byte[0]);
+            // v1.0.9: ship the exact rack states at the moment the order was given.
+            // The old payload was empty and the peer "armed everything" when it saw
+            // zero armed racks - it then dropped MORE bombs than the sender, and its
+            // 10 Hz KIND_BOMB diff polluted the sender's racks back to "armed".
+            var w = new PayloadWriter();
+            try
+            {
+                var systems = Singleton<BomberSpawn>.Instance.GetBomberSystems();
+                var load = systems != null ? systems.GetBombLoad() : null;
+                var racks = load != null ? load.GetBombRackStates() : null;
+                int n = racks != null ? Mathf.Min(racks.Count, 60) : 0;
+                w.Byte((byte)n);
+                for (int i = 0; i < n; i++)
+                {
+                    byte s = 0;
+                    try { s = (byte)(int)racks[i]; } catch { }
+                    w.Byte(s);
+                }
+            }
+            catch { w.Byte(0); }
+            SendRaw(KIND_DROP_BOMBS, w.ToArray());
         }
 
         public static void CaptureArmBomb(int index)
@@ -348,9 +697,22 @@ namespace Coop
         public static void CaptureSpeed(float speed)
         {
             if (Applying) return;
+            _lastTargetSpeed = speed >= 2f ? 3f : 1f;   // keep the Update postfix quiet
+            _speedInited = true;
             var w = new PayloadWriter();
             w.Byte(speed >= 2f ? (byte)1 : (byte)0);
             SendRaw(KIND_SPEED, w.ToArray());
+        }
+
+        public static void CaptureStationLock(Station station, bool locked)
+        {
+            if (Applying) return;
+            byte idx = StationIndexOf(station);
+            if (idx == 255) return;
+            var w = new PayloadWriter();
+            w.Byte(idx);
+            w.Byte(locked ? (byte)1 : (byte)0);
+            SendRaw(KIND_STATION_LOCK, w.ToArray());
         }
 
         public static void CaptureSlowdown(bool active)
@@ -477,6 +839,9 @@ namespace Coop
                 // silently dropping the action (this is the "takeoff didn't sync" bug).
                 if (systems == null)
                 {
+                    // State-event lanes that only make sense while the bomber exists:
+                    // never replay a stale toggle in the next mission.
+                    if (kind == KIND_FUEL_TRANSFER || kind == KIND_STATION_LOCK) return;
                     _pending.Add(payload);
                     if (_pending.Count > 64) _pending.RemoveAt(0);
                     return;
@@ -553,16 +918,32 @@ namespace Coop
                     case KIND_DROP_BOMBS:
                         if (systems != null)
                         {
-                            // The release coroutine skips every rack that is not
-                            // armed. A peer that never touched the bomb panel would
-                            // therefore drop nothing at all - arm everything first so
-                            // the same bombs leave the bay on both screens.
                             var load = systems.GetBombLoad();
+                            // v1.0.9: the sender's exact rack states are in the payload.
+                            // Write them first so the peer's BombReleaseSequence (which
+                            // caches rack states once at its start) drops the SAME racks.
                             try
                             {
-                                if (load.GetNumBombsRacksArmed() == 0) load.ArmEnoughFor(999999);
+                                if (r.HasMore)
+                                {
+                                    int n = r.Byte();
+                                    var racks = load.GetBombRackStates();
+                                    for (int i = 0; i < n && i < racks.Count; i++)
+                                        racks[i] = (BombLoad.BombRackState)r.Byte();
+                                }
+                                else
+                                {
+                                    // Legacy sender (pre-1.0.9, empty payload): keep the
+                                    // old fallback so old builds still drop something.
+                                    if (load.GetNumBombsRacksArmed() == 0) load.ArmEnoughFor(999999);
+                                }
                             }
                             catch { }
+                            // v1.1.6: the bombs this replayed drop is about to
+                            // release are "remote": their explosions keep the
+                            // visuals but deal no damage (the sender's drop is the
+                            // one that counts), so a single drop is not double-counted.
+                            try { OrdnanceSync.MarkRemoteDrop(load); } catch { }
                             load.DropBombs();
                         }
                         break;
@@ -578,7 +959,21 @@ namespace Coop
                             if (systems != null)
                             {
                                 var ext = systems.GetEngineExtinguisher(idx);
-                                if (ext != null) ext.SetEnabled(true);
+                                if (ext != null && !ext.IsEnabled() && ext.CanBeActivated())
+                                {
+                                    ext.SetEnabled(true);
+                                    // The engineer's extinguisher counter is
+                                    // decremented by the panel's UseExtinguish(),
+                                    // which is NOT part of SetEnabled. Replay it so
+                                    // both sides show the same number remaining.
+                                    try
+                                    {
+                                        var eng = systems.GetStationFor(BomberSystems.StationType.FlightEngineer) as StationFlightEngineer;
+                                        if (eng != null && eng.GetExtinguishesLeft() > 0)
+                                            eng.UseExtinguish();
+                                    }
+                                    catch { }
+                                }
                             }
                             break;
                         }
@@ -615,12 +1010,28 @@ namespace Coop
                     case KIND_SPEED:
                         {
                             bool fast = r.Byte() != 0;
+                            _speedInited = true;
+                            _lastTargetSpeed = fast ? 3f : 1f;   // do not echo via Update postfix
                             try
                             {
                                 var sc = Singleton<MissionSpeedControls>.Instance;
                                 if (sc != null) sc.SetSpeed(fast ? 3f : 1f);
                             }
                             catch { }
+                            break;
+                        }
+                    case KIND_FUEL_TRANSFER:
+                        {
+                            int dir = r.Byte();
+                            ApplyFuelTransferState(dir);
+                            break;
+                        }
+                    case KIND_STATION_LOCK:
+                        {
+                            byte idx = r.Byte();
+                            bool locked = r.Byte() != 0;
+                            var st = StationByIndex(idx);
+                            if (st != null) st.SetLockedInStation(locked);
                             break;
                         }
                     case KIND_SLOWDOWN:
@@ -675,7 +1086,7 @@ namespace Coop
                     case KIND_GUNNER_MISSILE:
                         {
                             var g = StationByIndex(r.Byte()) as StationGunner;
-                            if (g != null) g.FireMissile();
+                            if (g != null) ReplayMissile(g, systems);
                             break;
                         }
                     case KIND_RADIO_INTEL:
@@ -1046,6 +1457,36 @@ namespace Coop
         static void Prefix(float duration, float rechargeTime)
         {
             try { ActionSync.CaptureFlakEvade(duration, rechargeTime); } catch { }
+        }
+    }
+
+    // --- v1.0.9: station lock (pilot panel lock toggle) -------------------
+    [HarmonyPatch(typeof(Station), "SetLockedInStation")]
+    internal static class P_StationLock
+    {
+        static void Prefix(Station __instance, bool locked)
+        {
+            try { ActionSync.CaptureStationLock(__instance, locked); } catch { }
+        }
+    }
+
+    // --- v1.0.9: fuel transfer toggles (engineer panel) -------------------
+    [HarmonyPatch(typeof(EngineerStationPanel), "Update")]
+    internal static class P_EngineerPanel_Transfer
+    {
+        static void Postfix(EngineerStationPanel __instance)
+        {
+            try { ActionSync.OnEngineerPanelUpdate(__instance); } catch { }
+        }
+    }
+
+    // --- v1.0.9: keyboard 1x<->3x speed (Update reads button 22 directly) --
+    [HarmonyPatch(typeof(MissionSpeedControls), "Update")]
+    internal static class P_MissionSpeed_KeyToggle
+    {
+        static void Postfix(MissionSpeedControls __instance)
+        {
+            try { ActionSync.OnSpeedControlsUpdate(__instance); } catch { }
         }
     }
 }

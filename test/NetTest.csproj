@@ -3,8 +3,21 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NetTest</AssemblyName>
+    <RootNamespace>NetTest</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
+
+  <!-- Real plugin transport sources (Unity-free) are compiled straight into the test. -->
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="Stubs.cs" />
+    <Compile Include="..\BomberCrewMultiplayer\Net\NetIo.cs" Link="NetIo.cs" />
+    <Compile Include="..\BomberCrewMultiplayer\Net\NetHost.cs" Link="NetHost.cs" />
+    <Compile Include="..\BomberCrewMultiplayer\Net\NetGuest.cs" Link="NetGuest.cs" />
+  </ItemGroup>
 
 </Project>

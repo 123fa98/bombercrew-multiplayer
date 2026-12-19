@@ -262,6 +262,19 @@ namespace Coop
         }
 
         /// <summary>Stable fighter id: wing index (16 bits) | index-in-wing (16 bits).</summary>
+        // v1.3.10: guest-side record of which of this machine's fighters were matched
+        // to a host fighter in the last enemy snapshot (i.e. the fighter is part of
+        // the host-authoritative world). Used by CombatSync to let host-confirmed
+        // fighters be settled by the host's simulation only, while "ghost" fighters
+        // (guest-only waves) can still be shot down locally.
+        private static readonly HashSet<int> _hostFighterIds = new HashSet<int>();
+
+        public static bool IsHostFighter(FighterPlane fp)
+        {
+            try { return fp != null && _hostFighterIds.Contains(fp.GetInstanceID()); }
+            catch { return false; }
+        }
+
         public static ushort FighterKey(FighterPlane fp)
         {
             try
@@ -312,6 +325,7 @@ namespace Coop
             string scene = r.Str();
             string current = "";
             try { current = SceneManager.GetActiveScene().name; } catch { }
+            CoopPlugin.MarkStep("stateApply hostScene=" + scene + " me=" + current);
 
             if (!string.IsNullOrEmpty(scene) && scene != current)
             {
@@ -426,6 +440,13 @@ namespace Coop
         private static bool _pendingViewReset;
         private static FieldInfo _camYawField, _camLastYawField, _camLastBomberYawField;
         private static bool _camOrbitFieldsResolved;
+
+        // v1.0.6: camera zoom-level detection. When the player zooms into the
+        // fuselage (allowCameraScroll=false) the camera follows the bomber's yaw
+        // 1:1, so any pose correction jitter is amplified into "camera spinning".
+        // We pause rotation steering in that view and only keep position steering.
+        private static FieldInfo _camZoomLevelsField, _camCurrentZoomField;
+        private static bool _camZoomFieldsResolved;
 
         private static void SetPoseTarget(double x, double y, double z, Quaternion rot, Vector3 vel,
             byte hostBucket, bool hostOnGround, bool guestAirborne)
@@ -572,7 +593,8 @@ namespace Coop
                     // trajectory instead of being dragged onto it.
                     Vector3 want = _poseVel + Vector3.ClampMagnitude(delta * 1.2f, pullCap);
                     rb.velocity = Vector3.Lerp(rb.velocity, want, k);
-                    DriveRotation(rb, dt);
+                    if (!IsFuselageView())
+                        DriveRotation(rb, dt);
                 }
                 else
                 {
@@ -588,6 +610,38 @@ namespace Coop
                 if (Applied < 3) CoopPlugin.Log.LogWarning("Bomber pose follow failed: " + e.Message);
                 _poseValid = false;
             }
+        }
+
+        /// <summary>
+        /// True while the player is zoomed into the fuselage (interior view). In
+        /// that view BomberCamera locks the camera to the bomber's yaw 1:1
+        /// (allowCameraScroll=false), so per-frame pose rotation steering would make
+        /// the view spin. We only steer position there.
+        /// </summary>
+        private static bool IsFuselageView()
+        {
+            try
+            {
+                if (!_camZoomFieldsResolved)
+                {
+                    _camZoomFieldsResolved = true;
+                    try { _camZoomLevelsField = AccessTools.Field(typeof(BomberCamera), "m_zoomLevels"); } catch { }
+                    try { _camCurrentZoomField = AccessTools.Field(typeof(BomberCamera), "m_currentZoomLevel"); } catch { }
+                }
+
+                var bc = Singleton<BomberCamera>.Instance;
+                if (bc == null || _camZoomLevelsField == null || _camCurrentZoomField == null) return false;
+
+                var levels = _camZoomLevelsField.GetValue(bc) as BomberCamera.ZoomLevel[];
+                if (levels == null) return false;
+
+                int idx = (int)_camCurrentZoomField.GetValue(bc);
+                if (idx < 0 || idx >= levels.Length) return false;
+
+                // allowCameraScroll=false means "fuselage/interior" view.
+                return levels[idx] != null && !levels[idx].m_allowCameraScroll;
+            }
+            catch { return false; }
         }
 
         /// <summary>
@@ -849,6 +903,7 @@ namespace Coop
             catch { }
 
             int n = Mathf.Clamp(count, 0, MaxEnemies);
+            _hostFighterIds.Clear();   // v1.3.10: rebuilt from this snapshot's matches
 
             // Build a key -> fighter map for stable binding.
             Dictionary<ushort, FighterPlane> byKey = new Dictionary<ushort, FighterPlane>();
@@ -883,13 +938,25 @@ namespace Coop
 
                 Vector3 world = bomber.transform.TransformPoint(local);
 
-                // 1) stable key lookup first.
+                // 1) stable key lookup first — but only when the keyed fighter is
+                // plausibly the same aircraft. v1.3.6: the (wing index, fighter
+                // index) key is only stable while both machines spawned the same
+                // waves in the same order; after a late join into a running mission
+                // or a wave mismatch the indices refer to different aircraft, and
+                // trusting the key would teleport the host's fighters onto the
+                // wrong guest fighters. A key match hundreds of metres away is such
+                // a mismatch -> fall through to nearest-distance matching instead.
                 FighterPlane fp = null;
                 int fpIndex = -1;
                 if (key != 0xFFFF && byKey.TryGetValue(key, out fp))
                 {
                     for (int f = 0; f < (fighters != null ? fighters.Count : 0); f++)
                         if (fighters[f] == fp) { fpIndex = f; break; }
+                    if (fp != null && fpIndex >= 0)
+                    {
+                        float keyDist = (fp.transform.position - world).sqrMagnitude;
+                        if (keyDist > 120f * 120f) { fp = null; fpIndex = -1; }
+                    }
                 }
 
                 // 2) fall back to nearest un-used fighter.
@@ -909,6 +976,7 @@ namespace Coop
                 }
 
                 used[fpIndex] = true;
+                try { _hostFighterIds.Add(fp.GetInstanceID()); } catch { }
 
                 try
                 {
@@ -930,5 +998,68 @@ namespace Coop
                 catch { }
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------
+// v1.0.5 camera orbit wrap fix
+// ------------------------------------------------------------------
+
+/// <summary>
+/// BomberCamera.Update keeps an "external" camera orbit angle and feeds it every
+/// frame with the bomber's yaw delta:
+///
+///     float y = bomber.eulerAngles.y;             // [0, 360)
+///     float d = y - m_lastBomberXRotation;        // raw difference
+///     m_lastXRotationExternal += d;
+///
+/// `Transform.eulerAngles.y` is clamped to [0,360), so when the aircraft yaw rolls
+/// across the 0/360 seam the raw difference jumps from ±2° to ±358° and the camera
+/// spins a full turn in one frame. In co-op the guest's yaw is continuously
+/// corrected by StateSync, so it crosses the seam far more often than in single
+/// player — which is why "zoomed-in view spins around" shows up specifically on the
+/// guest. This postfix runs before the delta is consumed and re-seats
+/// m_lastBomberXRotation into the same 360° winding as the current yaw, so the
+/// delta is always the true shortest-path angle. The camera field list is identical
+/// to StateSync.RecoverView's, which already resolves these fields.
+/// </summary>
+[HarmonyPatch(typeof(BomberCamera), "Update")]
+internal static class P_BomberCamera_YawWrap
+{
+    private static FieldInfo _lastBomberYaw;
+
+    static void Prefix(BomberCamera __instance)
+    {
+        try
+        {
+            if (_lastBomberYaw == null)
+                _lastBomberYaw = AccessTools.Field(typeof(BomberCamera), "m_lastBomberXRotation");
+            if (_lastBomberYaw == null) return;
+
+            float current = 0f;
+            try
+            {
+                var systems = Singleton<BomberSpawn>.Instance.GetBomberSystems();
+                if (systems != null && systems.transform != null)
+                    current = systems.transform.rotation.eulerAngles.y;
+                else
+                    return;
+            }
+            catch { return; }
+
+            // Normalise the stored reference into [0,360) first.
+            float last = (float)_lastBomberYaw.GetValue(__instance);
+            last = ((last % 360f) + 360f) % 360f;
+
+            // Choose the winding of `last` that is closest to `current` (both are
+            // now in [0,360)), so current-last is the shortest-path delta in
+            // (-180,180] rather than a ±358° seam jump.
+            float candidate = last;
+            if (candidate - current > 180f) candidate -= 360f;
+            else if (current - candidate > 180f) candidate += 360f;
+
+            _lastBomberYaw.SetValue(__instance, candidate);
+        }
+        catch { }
     }
 }

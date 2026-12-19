@@ -1,52 +1,46 @@
-# 同步模型（v1.0.1 · 最多 4 人）
+# 同步模型（v1.3.20 · 最多 4 人）
 
-> **v1.0.0 多人规则**（在原有四条硬规则之上追加，所有模块同样遵守）
->
-> 5. **房主是唯一汇聚点**：房主本地动作 → 广播给**所有**客机；客机动作 → 上传房主，
->    房主本地执行一次后 **relay 给其余客机**，排除发起者（`NetHost.RelayCommand`）。
->    任一实例对同一指令只执行一次，不回声、不重复。
-> 6. **权威单向仍然成立**：`KIND_WORLD` / `KIND_OBJ` / `KIND_HULL` / `OP_STATE` 等
->    房主权威快照广播给 N 个客机，客机只读；不因为人多就允许反推。
-> 7. **中途加入定向投递**：新客机的 `MSG_SESSION` 只发给它自己
->    （`NetHost.SendSessionTo` + `SessionSync.BuildFromScene`）。向全体广播会话快照会
->    让已在飞行中的客机执行 `LoadGame`，被拽回机库。
-> 8. **连接层协议 v2**：握手交换协议版本与玩家编号，版本不匹配直接拒绝；
->    房间上限 3 个客机（房主 + 3 = 4 人），满员拒绝。心跳/超时按**每个客机独立**维护，
->    单个慢连接（SendTimeout 1 s）或被踢掉不会拖垮其他客机。
-> 9. **房主恒定权威**：`IsHost = Listening`，与当前连接人数无关，最后一个客机掉线也不会
->    把房主误判成跟随者。
->
-> **v1.0.1 会话 / 暂停规则**（在 1–9 之上追加，起因见 `docs/HANG-DIAGNOSIS.md`）
->
-> 10. **会话快照必须幂等**：`SessionSync.Apply` 按 `(phase, mode, slot, missionRef)`
->     去重，内容相同的快照直接丢弃。同一份 `phase=2` 以前会在新客机加入、
->     `OnLevelWasLoaded`、0.5 s 轮询时被投递多次，每次都重启加载链。
-> 11. **客机已在任务中绝不重进场景**：`PHASE_MISSION` 在
->     `IsInMissionScene() || IsLoading()` 时直接跳过；仅当客机完全不在流程里
->     才补一次 `ApplyAirbase`，随后**只做一次** `GoToMission`。
->     `LoadGame` + `GoToMission` 同帧背靠背会启动两条 `LoadLevel` 协程，被
->     `m_isLoadingLevel` 串行化后拖出整条加载中转场景链。
-> 12. **暂停以「菜单可见且 `IsPaused()`」为准，且持续守护**：
->     `GameFlow.LoadLevelBase` 末尾无条件 `SetPaused(false)`，其
->     `WaitForSecondsRealtime` 协程在 `timeScale=0` 下仍运行，会在菜单还留在屏幕上时
->     悄悄把游戏恢复。v1.0.0 的 `PauseFix` 把「菜单已显示」误判为成功，主动放弃修复。
->     v1.0.1 改为每帧检查：菜单 active 且 `!IsPaused()` → 补 `SetPaused(true)`；
->     玩家按 ESC 关闭时抑制守护 0.6 s，避免把正常恢复又冻回去。
->     **仍不冻结没有菜单的游戏**（不会造出"冻住但没菜单"的死局）。
->
-> ESC 暂停仍是**本地**行为。`Sync/PauseFix.cs` 以 Harmony Postfix 挂在
-> `MainActionButtonMonitor.Update`，同时接受 Unity `Escape` 与 Rewired `Start`，
-> 只按 `GameFlow.IsPaused()` 判定成败，并清理卡住的输入锁与残留弹窗。
->
-> `StateSync.Build()` 现在也过滤中转场景名（复用 `SessionSync.IsTransientScene`），
-> 加载期间不再把 `RepoolingScene` / `AsyncLoadGameConstants` 当成权威场景广播；
-> `CommandSync.BeginClickCapture` 在 `GameFlow.IsLoading()` 期间不捕获点击。
+> 最多 4 个游戏实例（1 房主 + 3 客机）各跑一份完整模拟；没有独立的"服务器权威"物理世界。
+> 所以同步不是"传世界"，而是**把每类状态映射到最合适的通道**，并明确每个机制的权威方、频率与断流行为。
+> 本文是**当前版本（v1.3.5）**的判定规则；逐版本的根因与改动细节见 `docs/release-notes/`。
 
-两个（最多四个）游戏实例各跑一份完整模拟，没有任何一方拥有"服务器权威"的物理世界。
-所以同步不是"传世界"，而是**把每类状态映射到它最合适的通道**。这份文档把
-游戏里所有会漂移的机制列全，并规定每个机制的权威方、频率、失败时的行为。
+---
 
-## 判定规则（新增机制时按这个选通道）
+## 一、总则（所有模块遵守）
+
+1. **一次操作只发一次**：点击捕获先记候选；若处理函数内部调用了已挂补丁的语义方法，只发语义指令、
+   点击候选作废（`CommandSync.ClickCapture`）。
+2. **重放不得回声**：任何 Apply 期间置 `Applying` / `_suppress` / `_applying` / `ApplyingHull`，
+   所有 Capture 入口先检查它；跟随房主流程期间（`SessionHooks.Following`）**一律不外发指令、不捕获配置**
+   （`CoopPlugin.SendCommand` 总闸 + `ConfigSync.AirbaseReady`，v1.2.1）。
+3. **房主是唯一汇聚点**：房主本地动作 → 广播给所有客机；客机动作 → 上传房主，房主本地执行一次后
+   **relay 给其余客机**（排除发起者，`NetHost.RelayCommand`）。
+   **例外**：客机上行的 `KIND_HULL` 还要**回显给发起者**（发起客机本地吞掉了伤害，不回显就看不到自己造成的伤，v1.1.2）。
+4. **权威单向**：需要"唯一真相"的状态只由房主下发（世界位姿、目标血量/摧毁、任务清单、
+   机体伤害、发动机起火、舱内起火、系统故障/不可靠、油量/泄漏、站台锁定、导弹余量、炮塔弹药对账……），
+   客机只读；非权威侧不得用本地值反推（断流时除外，见 8）。
+5. **会话与流程归房主驱动**：选存档、进/出机库、开始任务、任务结束/结算、切存档槽、回主菜单、无尽包、
+   DLC GameMode 都由房主决定，客机跟随（v1.0.8 分帧分步；v1.1.3 结算重载/任务结束归房主；v1.1.4 客机
+   不能自行 `ReturnToMainMenu`；v1.2.0 跟随调用必须包在 `SessionFollow.Run` 里；v1.2.2 无尽包 variant；
+   v1.2.3 GameMode（DLC 战役/无尽包）；v1.2.4 客机在机库也跟随回主菜单；v1.2.5 转场时连入的迟到快照
+   入队重试；v1.2.7 `GoToMission` 2 参数重载 + 教程关 `FIRST_MISSION` 重建）。
+6. **随机 / 每端独立模拟的状态必须收敛到房主**（v1.3.1 ~ v1.3.5）：发动机起火、舱内/电路起火（FireArea）、
+   液压/氧气/电路的不可靠/故障（可靠性计时是随机的）、炮塔弹药/弹链数。
+   房主对客机是**确定性镜像**：不掷骰子，直接复刻游戏自己的点火块/故障路径/写字段。
+7. **每次攻击只算一次**：炮塔子弹由开火方结算、对端假开火不结算（v0.8）；对端重放的炸弹/导弹只保留
+   爆炸/弹道表现、不结算伤害（v1.1.6）；客机只上传**自己炸弹/导弹**造成的机体伤害（v1.3.3）。
+8. **失败开放（fail-open）**：权威数据断流时退回本地结算，绝不把玩家冻成无敌。
+   例：房主静默 >3 s 客机恢复本地机体结算、停止镜像火区（`FireArea.Update` 恢复原逻辑）。
+9. **结算以房主为准**：客机不显示结算界面；房主结算保存后广播 `reload=1` 会话快照，客机重载到结算后的机库
+   （标准模式 v1.1.3、无尽模式 v1.1.5）。
+10. **协议 v2（最多 4 人）**：握手交换协议版本与玩家编号，版本不匹配直接拒绝；满员（3 客机）拒绝并带 BYE
+    （v1.1.8 修好 BYE 丢失）；心跳/超时按客机独立维护；`IsHost = Listening`（房主恒定权威）；
+    新客机的会话快照**只发给它自己**（`SendSessionTo`），转场时入队重试（v1.2.5）。
+11. **客机重连**：断线清空会话去重键/待重放队列（v1.1.4）；`Connect` 重置编号、旧接收线程不干扰新连接（v1.1.9）。
+
+---
+
+## 二、判定规则（新增机制时按这个选通道）
 
 | 判据 | 通道类型 |
 |---|---|
@@ -55,109 +49,132 @@
 | 单调型：只增不减（伤害、摧毁、任务完成） | **事件 + 权威快照兜底**，快照只"往下拉"，绝不回血 |
 | 离散状态机：几档离散值（弹仓未装/已装/已投） | **轮询 diff**，变了才发 |
 | 有世界副作用的技能（喷火支援会生成飞机） | 事件通道负责**触发器**，状态通道负责**计时器**，副作用只执行一次 |
+| **随机型**：每端独立掷骰（起火、可靠性、命中随机） | **房主权威广播 + 客机确定性镜像**（1 Hz 对账，见 v1.3.1~v1.3.5） |
+| **只在发起方存在**的状态（自己的弹药、自己的投弹） | **发起方结算 + 上报**，对端只做表现 |
 
-四条硬规则，所有模块都遵守：
+---
 
-1. **一次操作只发一次**：点击捕获先记候选，若处理函数内部调用了已挂补丁的语义方法，
-   就只发语义指令，点击候选作废（`CommandSync.ClickCapture`）。
-2. **重放不得回声**：任何 Apply 期间置 `Applying` / `_suppress` / `_applying`，
-   所有 Capture 入口先检查它。
-3. **权威单向**：需要"唯一真相"的状态（机体受伤、目标血量、技能计时对账）只由房主下发，
-   另一侧只读。非权威侧禁止拿本地值反推。
-4. **失败开放（fail-open）**：权威数据断流时自动退回本地结算，绝不把玩家冻成无敌。
+## 三、通道与机制对照表（当前 v1.3.5）
 
-## 全机制对照表
+### 1. 帧类型（`Net/NetIo.cs`）
 
-| 机制 | 通道 | 方向 | 频率 | 权威 | 断流行为 |
-|---|---|---|---|---|---|
-| 飞机位姿/速度/角速度 | `MSG_STATE` v5 | 房主→客机 | 10 Hz | 房主 | 客机 4 s 后停止拖拽，本地飞 |
-| 起飞/降落/离地判定 | `KIND_TAKEOFF` 等 | 双向事件 | 事件 | 各自 | — |
-| 站台按钮、点击 | `KIND_CLICK` / 语义 KIND 2–33 | 双向事件 | 事件 | 发起方 | 未就绪时排队重放 |
-| 目标（工厂/船/水坝）伤害 | `KIND_DAMAGE` 40 | 双向 | 10 Hz 打包 | 双方都算 | 房主快照兜底 |
-| 目标血量/摧毁/锁定 | `KIND_WORLD` 41 | 房主→客机 | 4 Hz | 房主 | 客机保持现值 |
-| 雷达锁定（含战斗机/航点/拍照点） | `KIND_TAG` 42 | 双向事件 | 事件 | 发起方 | 丢失则等快照 |
-| 航点（含降落链） | `KIND_NAV` 43 | 双向事件 | 事件 | 发起方 | 各自飞，姿态仍同步 |
-| 任务清单 | `KIND_OBJ` 44 | 房主→客机 | 2 Hz | 房主 | 保持现值 |
-| 机体受伤（机身/发动机/油/液压/电/起落架/机组） | `KIND_HULL` 45 | 房主→客机 | 10 Hz 打包 | 房主 | 客机 3 s 后恢复本地结算 |
-| 弹仓 | `KIND_BOMB` 46 | 双向 | 10 Hz diff | 先投者 | 保持现值 |
-| 炮塔朝向/开火 | `KIND_GUN` 47 | 双向 | 10 Hz | 有人坐的炮位 | 保持现值 |
-| **支援技能计时（本版新增）** | `KIND_ABILITY` 48 | 双向 + 房主对账 | 事件 + 2 Hz | 发起方拥有该技能 | 房主对账覆盖 |
-| 暂停 / 时间倍速 | 不跨网 | 本地 | — | 本地 | — |
+| 报文 | 方向 | 说明 |
+|---|---|---|
+| `MSG_HELLO(1)` / `MSG_WELCOME(2)` | 客机↔房主 | 握手：协议版本、玩家名、分配编号；版本不符/BYE 拒绝 |
+| `MSG_CMD(3)` | 双向 | 指令载荷首位是 KIND（见下表）；房主 relay 排除发起者 |
+| `MSG_STATE(4)` | 房主→客机 | 世界快照 v5：位姿/速度/飞行阶段/控制状态/组员生死/敌机；10 Hz（可配） |
+| `MSG_BYE(5)` / `MSG_PING(6)` / `MSG_PONG(7)` | 双向 | 拒绝原因 / 心跳（房主 2 s，8 s 无回踢掉） |
+| `MSG_SESSION(8)` | 房主→客机（可定向） | 会话快照：`[ver][phase][mode][slot][prefix][saveJson][missionRef][reload][endlessVariant]` |
 
-## 支援技能为什么以前不同步
+### 2. MSG_CMD 指令号（`tools/check-kinds.py` 静态校验无冲突）
 
-游戏里 **18 个**支援技能其实是同一个对象：`SkillRefreshTimer.SkillTimer`
-（`m_inUseTimer` 剩余持续时间、`m_rechargingTimer` 冷却、`m_isActive`/`m_isDone`）。
+| KIND | 名称 | 方向 | 载荷 / 说明 |
+|---|---|---|---|
+| 1 | CLICK | 双向 | 选中组员编号 + 有机体局部命中点 + UI 项路径（面板/机舱点击通用） |
+| 2–14 | 语义动作 | 双向 | 高度 2、起落架 3、弹舱门 4、燃油混合 5、跳伞命令 6、起飞 7、投弹 8（v1.0.9 带挂架掩码）、装/卸弹 9、发动机灭火器 10、增压 11、紧急降落 12、返航/中止 13、倍速 14 |
+| 15–19 | 机库配置 | 双向 | 升级/装备 15、涂装细节 16、组员装备 17、资金 18、情报 19 |
+| 20–34 | 语义/技能调用 | 双向 | 航线标记 20、清除航线 21、炮手专注 22、防御射击 23、试射 24、弹种 25、导弹 26、无线电情报 27、自动标记 28、喷火支援 29、桶滚 30、紧急俯冲 31、规避高炮 32、拍照 33、慢动作 34 |
+| 35 | INTERACT | 双向 | 乘员交互语义（修理/灭火/急救/拾取/装弹链/绞盘/入座/跳伞点…）v1.0.9 |
+| 36 | FUEL_TRANSFER | 双向 | 燃油左右转移方向 0/1/2（v1.0.9） |
+| 37 | STATION_LOCK | 双向 | 站台锁定 v1.0.9 |
+| 38 | AIRCRAFT（1 Hz 对账） | 房主→客机 | 油量/泄漏、站台锁定位图、导弹余量/序号；**v1.3.1 发动机起火/火势**；**v1.3.2 火区**；**v1.3.4 液压/氧气/电路 broken+unreliable**；**v1.3.5 炮塔弹药/弹链**；**v1.3.8 无尽分数/波次结果**（`EndlessModeResult` 三项） |
+| 40–44 | 战斗 | 双向/房主 | 伤害打包 40、世界血量/锁定 41、雷达标记 42、航点 43、任务清单 44（v1.1.1 含 abort 对账）；**v1.3.7：40/41 末尾追加敌机局部坐标块、42 敌机分支 key 后追加坐标**，敌机按「35 单位内最近」认机（旧端退回键）；**v1.3.11：目标含任务船 `BombBoat`/`FriendlyBoat`**（目标结算传非空 `DamageSource`） |
+| 45–47 | 机体 | 双向/房主 | 机体伤害 45、弹仓挂架 diff 46、炮塔瞄准/开火 47 |
+| 48 | ABILITY | 双向 + 房主 2 Hz 对账 | 支援技能计时器：`OP_START/OP_CANCEL/OP_STATE` |
+| 49 | FULL（F8 强制同步） | 房主→客机 | 全量：油量/挂架/弹药（v1.3.0 修好恢复）/引擎+火（v1.3.1）/系统故障/灭火器/起落架/舱门/高度/目标清单/站台锁定/燃油转移/导弹/返航；**v1.2.6：机库=保存+让客机重载、主菜单=重发会话** |
+| 50–52 | 组员管理（v1.1.0） | 双向 | 雇佣（整只 `Crewman` JSON）50、训练/改训 51、改名/外观 52 |
+| 54 | BOMB_LOAD（v1.3.12/v1.3.13） | 房主→客机 | 弹舱装载配置名（`BombBay.SetBombLoadType`；客机本地选择被拦截；同配置不广播/不重置；F8 强制同步末尾也带配置名） |
+| 53 | BOMBER_NAME（v1.1.1） | 双向 | 轰炸机改名 |
+| 39、54+ | 空闲 | — | 39 保留；54+ 可用（`check-kinds.py` 保证不冲突） |
 
-| 归属 | 槽位 |
-|---|---|
-| `BomberState` | 桶滚 corkcrew、紧急俯冲 emergencyDive、规避高炮 evadeFlak |
-| `StationGunner` | focus、defensiveFire、testFire、reload、incendiary、AP、HE、missile |
-| `StationRadioOperator` | autoTag、getIntel、spitfire |
-| `StationFlightEngineer` | leanBoost、richBoost |
-| `StationBombAimer` | takePhoto |
+### 3. 会话快照字段（`MSG_SESSION`）
 
-旧版只重放了"调用"（`KIND_GUNNER_FOCUS` 等），可这些调用全都在守卫后面：
+`version=2`、`phase`（0 菜单 / 1 机库 / 2 任务）、`mode`（0 战役 / 1 无尽）、`slot`（0–15）、
+`prefix`（房主 GameMode 的存档前缀）、`saveJson`（房主当前存档全文）、`missionRef`（房主最近一次
+`GoToMission` 的任务名）、`reload`（v1.1.3：要求客机即使已在机库也重载）、
+`endlessVariant`（v1.2.2：房主当前无尽包的资源名；标准战役为空）。
+旧版读到 `reload` 即停、自动忽略后面字段；新版全部用 `HasMore` 保护。
 
-```csharp
-if (m_focusTimer.CanStart() && ...)              // 对方可能还在冷却
-Crewman crewman = GetCurrentCrewman().GetCrewman();   // 对方那个座位可能是空的
-if (IsUnlocked(skill, crewman)) ...                   // 生涯/等级可能不同
-```
+---
 
-于是发起方拿到一个真的在跑的 buff，对端什么都没发生：没有冷却扫条、没有"已激活"高亮，
-更关键的是——**增益本身是直接读计时器算的**（炮手瞄准读 `m_focusTimer.IsActive()`、
-工程师增压读 `m_leanBoostTimer`、弹药类型读 `m_incendiaryTimer`），
-所以两边的命中率、推力、弹种全都不一样。
+## 四、机体伤害与收敛口径（v1.1.6 → v1.3.5）
 
-## 本版做法
+- **机体伤害由房主模拟结算一份**：敌方子弹、高炮、碰撞、火焰灼烧都按房主的模拟算一次（v1.3.3 起客机不再上传
+  敌方火力的副本 —— 以前敌方火力约 2 倍伤害）。客机只上传**自己炸弹/导弹**造成的机体伤害
+  （v1.1.6 起对端重放的弹药不结算伤害，所以这些只在发起方存在）；房主收到后回显给发起者（v1.1.2）。
+- **对端重放的弹药只保留表现**：`OrdnanceSync` 标记远端炸弹/火箭，`ExternalDamageExplicit.DoDamage` 前缀跳过
+  它们的伤害 blob（爆炸/弹道/弹坑/音效保留），本地弹药从不被标记；反射缺失时退回旧行为（v1.1.6）。
+- **发动机起火**（v1.3.1）：点火是 `Engine.DamageUpdate` 里的随机判定；房主 1 Hz 广播每台发动机起火/火势，
+  客机确定性复刻点火块（`m_engineFireFX` 实例、层级、图层、`m_fireAmount`）或 `PutOutFire`。
+- **舱内/电路起火 FireArea**（v1.3.2）：电路不可靠后随机起火、火势上升、随机蔓延、半径火伤；房主 1 Hz 广播
+  每个火区（起火/火势/中心），客机镜像并**关闭本地 `FireArea.Update` 与随机 `StartFire`**（客机火伤只来自
+  房主的 `KIND_HULL` 广播，不再双倍）；火焰类型命中在 0.1 s 批次内按部位合并（防挤爆 24 条/0.1 s 批次）。
+- **液压/氧气/电路 不可靠/故障**（v1.3.4）：可靠性计时器随机置 unreliable、30 s 后 broken；房主 1 Hz 广播 flags，
+  客机按房主状态走故障路径（`DamageGetPassthrough(9999)`，`ApplyingHull=true` 保护）、置不可靠并冻结本地计时、
+  或 `Repair()`（房主修好时）。F8 强制同步共用同一套 `ApplySystemFlags`。
+- **无尽模式分数/波次结果**（v1.3.8）：到达波次/完成波次/总分（`EndlessModeGameFlow.m_endlessModeResult`）两边各自累加
+  （时间奖励取决于各自波次计时）→ 房主 1 Hz 广播三项，客机写入同名字段，HUD 分数跟房主一致；
+  客机并按 `m_waveReached` 调 `EndlessModeUI.SetWave(m_waveReached-1)`，HUD 波次号同样跟房主（v1.3.9）。
+- **炮塔弹药/弹链**（v1.3.5）：对端假开火也消耗本地弹药、开火状态 5 Hz 同步有起停滞后 → 房主 1 Hz 广播每个
+  供弹器的当前弹链剩余 + 备用弹链数（原始 `m_currentAmmo/m_numBelts/m_isInfinite` 字段），客机对齐。
+- **油量/泄漏、站台锁定、导弹余量/序号**：v1.1.1 起 1 Hz 对账（`PeriodicSync`）。
 
-不再同步"按了什么"，改为**同步计时器本身**：
+## 五、会话与流程跟随（v1.0.8 → v1.3.5）
 
-- **身份** = `(owner, slot)`。owner 0 是 `BomberState`，1..n 是机体根下按相对路径排序的站台；
-  slot 是该 owner 的 `SkillTimer` 字段按名字排序后的序号。两边跑同一份构建，
-  映射自然一致，不写死表（换版本不会烂）。
-- **`OP_START`**：计时器开始，带 `useTime` / `rechargeTime`，对端直接 `Start()`，
-  完全绕过 `CanStart` / 座舱 / 解锁三种守卫。
-- **`OP_CANCEL`**：`FinishEarly()`（断电中断、提前收招）。
-- **`OP_STATE`**：房主 2 Hz 下发剩余秒数，客机只在差值 > 0.5 s 时才写，避免每包重写。
-- **归属**：谁发起谁拥有收尾权（`_ownedBySelf`），避免双方互相取消。
-- **双保险捕获**：既挂 `SkillTimer.Start` / `FinishEarly` 补丁（精确），
-  也做状态跃迁检测（Mono 可能把 4 行赋值的小方法内联掉，补丁就永不触发）。
-  后者按 `inactive → active` 跳变补发 `OP_START`，幂等。
-- **副作用单独处理**：计时器造不出飞机。"请求喷火支援"会 `Instantiate` 三架友军，
-  所以这类槽位在收到 `OP_START` 时补跑 `DoSpitfiresNoTimer()`（同样绕过守卫）；
-  若对端已经把重放的指令执行成功了，用一个 1.5 s 标记避免生成两批。
+- 客机侧 7 个「仅房主驱动」流程拦截（`LoadGame`/`GoToMission`/`GoToAirbaseBasic`/`ReturnToMainMenu`/
+  `ToDebrief`/`StartNewGame`/`StartNewGameSkip`，`SessionHooks`）只在 `SessionFollow.Run` 里放行；
+  **所有程序化流程调用必须包在 `SessionFollow.Run` 里**（`tools/check-following.py` 静态门禁）。
+- 任务跟随分帧分步（`QueueMissionFollow` → `TickMissionFollow`）：不在机库先 `LoadGame` 载机库 → 下一帧
+  `GoToMission`；已在任务跳过；`GoToMission` 走 **2 参数重载**（`StartNewGame` 直接进教程关也经过它）；
+  教程关 `FIRST_MISSION` 不在战役任务表里 → 客机按 `GameFlow.m_initialMission` / `m_initialMissionBombLoadConfig`
+  重建同一个合成任务（v1.2.7）。
+- `IsInMissionOrAirbase()` 用**场景判定**（`Airbase`/`AirbaseB17`/`EndlessModeHangar`/`EndlessModeHangarB17` 都算机库），
+  客机在机库也会跟随房主回主菜单（v1.2.4）。
+- `ApplyAirbase` 早退条件：在机库 + 模式匹配 + 同槽 + 同无尽包 + 同 GameMode 前缀；否则重载。
+  `ApplyGameModeForPrefix` 按存档前缀解析并切换房主的 GameMode（DLC 战役/无尽包，v1.2.3）。
+- 结算：房主 `DebriefingScreen.OnExitClick` / `EndlessDebriefingScreen.OnExitDebrief` 保存后
+  `PublishAfterDebrief()`（`reload=1`）→ 客机 `Airbase reload requested by host` 重载机库（v1.1.3/v1.1.5）。
+- 迟到快照：`_pendingJoinSnapshots` 每帧重试直到房主场景稳定（v1.2.5）。
+- 客机重连：断线清空去重键、待重放队列、交互重试队列（v1.1.4）；`NetGuest` 重连竞态修复（v1.1.9）。
 
-## 修改范围
+## 六、支援技能计时器（v0.9.1）
 
-| 文件 | 改动 |
-|---|---|
-| `Sync/AbilitySync.cs` | 新增。`KIND_ABILITY`（48）、槽位注册表、`OP_START/OP_CANCEL/OP_STATE`、两个 Harmony 补丁、跃迁检测 |
-| `Sync/CommandSync.cs` | 路由新增 `AbilitySync.IsKind` |
-| `CoopPlugin.cs` | 版本 0.9.1、`AbilitySync.Tick`、启动自检新增两个计时器补丁、F8 新增"技能"计数行 |
+游戏里 18 个支援技能共用 `SkillRefreshTimer.SkillTimer`（持续时间/冷却/是否激活）。
+旧版只重放"调用"，而调用都在守卫后面（`CanStart()`、`GetCurrentCrewman()`、`IsUnlocked()`）——
+发起方真在跑 buff，对端没发生。`AbilitySync`（KIND 48）改为同步**计时器本身**：
 
-## 验证方式
+- 身份 = `(owner, slot)`：owner 0 = `BomberState`，1..n = 机体根下按相对路径排序的站台；
+  slot = 该 owner 的 `SkillTimer` 字段按名字排序后的序号（同构建即一致，不写死表）。
+- `OP_START`（带 useTime/rechargeTime，对端直接 `Start()` 绕过守卫）、`OP_CANCEL`（`FinishEarly()`）、
+  `OP_STATE`（房主 2 Hz 下发剩余秒数，差 >0.5 s 才写）。
+- 有世界副作用的技能（喷火支援 `m_spitfireSkillTimer`）由 `DoSpitfiresNoTimer()` 补一次副作用，1.5 s 去重；
+  自动标记/情报/拍照/弹种等另有语义通道（`KIND_RADIO_*`、`KIND_PHOTO`、`KIND_GUNNER_AMMO`）。
 
-1. **日志**：启动应出现
-   ```
-   Harmony patched NN game methods.
-   Hull damage hooks installed on 9 bomber part types.
-   ```
-   且**没有** `Patch check: SkillRefreshTimer.SkillTimer.Start has NO patch`
-   （如果有，说明补丁被内联，但跃迁检测仍会兜住，功能不受影响）。
-2. **单侧观察**：A 按"集中火力"（Focus）。
-   - A：炮塔进入精准模式，面板按钮开始扫条。
-   - B：**同一门炮**同样进入精准模式；F8「技能 激活 收到」+1。
-3. **冷却一致性**：等 buff 结束，两边冷却扫条应同步推进；
-   若强制改时间（暂停 5 秒后继续）差异应 < 0.5 s（由 2 Hz 对账拉平）。
-4. **副作用唯一性**：A 请求喷火支援 → B 屏幕上出现 **3 架**友军喷火（不是 6 架），
-   且 B 的无线电"喷火支援"按钮同时进入冷却。
-5. **断流**：断开连接后本地技能照常可用（不依赖对端）。
+## 七、已知取舍（不是 bug）
 
-## 已知取舍
+- **客机不显示结算界面**（标准/无尽）：结算数字与写档以房主为准，客机在房主保存后重载机库。
+- **目标伤害**：两边各自模拟的命中都会上报并在双方结算（目标不会被双方同时打所以不会重复）；炸弹/导弹只由发起方结算（v1.1.6）。
+- **对敌机伤害**（v1.3.10）：只算**房主模拟**那一份（炮塔机枪/喷火支援/撞击）；客机本机命中不再结算也不上报；
+  客机独有的幽灵敌机仍可本地击落（不上报）。
+- **机体伤害**：敌方火力/高炮/碰撞/火焰只算房主模拟那一份（v1.3.3）；只在客机模拟里发生的敌方攻击不计入
+  （敌机位置以房主为准）；客机自己的弹药伤害只在发起方结算。
+- **组员位置/携带物**各自模拟（命令、交互、伤害、生死/倒计时/跳伞标志已同步）；不做强制拉回（强拉会瞬移）。
+- **喷火支援（友军喷火 `FighterAI_FriendlySpitfire`）**：两端各自在本机生成 3 架并按本机模拟飞行/索敌（位置不互相同步）；
+  它们对敌机的伤害只算房主那份（v1.3.10）；出现时机由技能计时器同步（v0.9.1）。
+- **敌机集合**：按（翼序号, 机序号）软匹配 + 最近匹配（v1.3.6：键匹配需在 120 单位内，否则按最近距离 —— 中途加入/波次不一致时键会指错飞机）；只同步位置/朝向/摧毁，**不在客机补建**房主独有的敌机；
+  客机自己多出来的敌机仍会飞（其命中已被忽略）。
+- **状态对账 1 Hz**：起火/系统故障/弹药/油量等最多延迟约 1 秒；系统「不可靠」期间的随机打火/音效仍由各端本地随机播放
+  （纯表现，不影响状态）。
+- **敌机 AI/波次**：两边各自跑任务脚本生成波次；不同步波次数量/触发，只同步已存在敌机的位置与摧毁。
+- **无尽模式波次目标/高炮**：各端 `EndlessModeController` 独立随机生成（区域/目标模板；克隆体层级路径相同导致目标 ID 冲突），
+  波次目标不同步；HUD（分数/波次号/弹舱配置）以房主为准（v1.3.8/v1.3.9/v1.3.12）。
+- 技能解锁状态不同步（计时器照样同步）；无语音；伤害不回滚。
+- 协议 v2：不能与 v0.9.1 及更早版本混连；建议所有电脑装同一版本。
 
-- 技能"能否按下"由各自生涯/解锁决定，本版不同步解锁状态：对端可能显示"未解锁"但仍能收到
-  计时器（表现为按钮不可点但冷却条在走）。这是刻意的——宁可状态一致，不改玩家存档。
-- `takePhoto` 依赖本机投弹手在场，未做强制补跑（拍照是纯本地奖励，不制造世界对象）。
-- 修理/灭火等"恢复"类动作不同步，只同步"受伤"（与 v0.9.0 机体通道一致）。
+## 八、文档索引
+
+- `docs/SYNC-COVERAGE.md`：按界面/动作逐项列出的覆盖表（当前 v1.3.5）
+- `docs/REGRESSION-PLAN.md`：两机实机回归清单（含期望日志与 F8 计数）
+- `docs/release-notes/vX.md`：每个版本的根因/改动/验证/回归要点
+- `docs/HANG-DIAGNOSIS.md`：「开始任务后未响应」排查报告（v1.0.1）
+- `docs/ACTION-AUDIT.md`：v0.9.1 时期的动作审计（历史）
