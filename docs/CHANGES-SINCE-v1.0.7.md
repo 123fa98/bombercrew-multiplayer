@@ -1,4 +1,4 @@
-# 自上次实机测试（v1.0.7）以来改了什么（v1.0.8 → v1.3.22）
+# 自上次实机测试（v1.0.7）以来改了什么（v1.0.8 → v1.3.23）
 
 > 依据：`BepInEx/LogOutput.log` 最后一次写入是 **2026-12-19 01:07:48**，日志里加载的是 **v1.0.7**
 > （那次会话验证了：加载/补丁/9 部位钩子/技能钩子、握手连接、`Session received: phase=1`、
@@ -6,6 +6,23 @@
 > **2026-12-19 10:20 起首次双开实机验证（本机两个 v1.3.20 实例，127.0.0.1）**：
 > 连接、会话跟随（主菜单→机库→任务 C02_M03）、任务内状态/点击/技能同步、暂停 view-only 已实测通过。
 > 其余逐项仍需按 `docs/SMOKE-TEST.md` 继续实测。
+
+---
+
+## v1.3.23（本次）：工程与诊断修复（构建可复现 / F8 诊断日志尾 / 入房不阻塞）
+
+- **构建不可复现**：SDK 默认把当前 git commit 嵌进 `AssemblyInformationalVersion`
+  （如 `1.3.22+a533b80…`）。包总是在提交前构建 → 包内 DLL 内嵌的是**上一个** commit，
+  提交后重建哈希就变 → `verify-all.py` 的 artifact consistency 必失败。修复：csproj 加
+  `<Deterministic>true</Deterministic>` + `<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>`，
+  DLL 只取决于源码，提交前后重建字节一致。
+- **F8 导出诊断日志尾缺失**：`File.ReadAllLines(LogOutput.log)` 用 `FileShare.Read`，与
+  BepInEx 的写句柄冲突 → 用户三份 `CoopDiag.txt` 末尾都是 `Sharing violation`。修复：改用
+  `FileStream(..., FileShare.ReadWrite | FileShare.Delete)` + `StreamReader` 逐行读。
+- **AcceptLoop 可能被慢链路客机阻塞**：WELCOME / 缓存会话快照从接受连接线程直接写 → 改走
+  `_outbox`（OnlyId），由发送线程按 FIFO 发出；接受线程立即继续接受下一个连接。
+- 无协议变更、无同步行为变更。已知未改：`NetHost` 单发送线程广播；v1.3.22 敌机 5Hz 的
+  `count=0` 与「主机无敌机」同值（边缘情况）。
 
 ---
 

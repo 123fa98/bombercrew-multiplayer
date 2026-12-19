@@ -1,7 +1,7 @@
-# 验证快照（v1.3.22 · 离线门禁全过）
+# 验证快照（v1.3.23 · 离线门禁全过）
 
-> 快照时间：2026-12-19 12:26（Asia/Shanghai）
-> 插件版本：**v1.3.22**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
+> 快照时间：2026-12-19 18:20（Asia/Shanghai）
+> 插件版本：**v1.3.23**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
 > 复现方式：在仓库根目录运行 `dotnet build BomberCrewMultiplayer/BomberCrewMultiplayer.csproj -c Release`
 > （自动安装到游戏目录）→ `python tools/pack.py` → `python tools/verify-all.py`。
 
@@ -28,12 +28,12 @@
 
 | 项 | 值 |
 |---|---|
-| 已安装 DLL | `D:\steam\steamapps\common\BomberCrew\BepInEx\plugins\BomberCrewMultiplayer.dll`，**179712 字节** |
-| 构建 DLL SHA-256 | `A73A2FDA1625E39805ECEF8F45C63F8C80E206714C2CD42EC3081093415EC881` |
+| 已安装 DLL | `D:\steam\steamapps\common\BomberCrew\BepInEx\plugins\BomberCrewMultiplayer.dll`，**180224 字节** |
+| 构建 DLL SHA-256 | `819AA208565BC0C9968519C3E9B5C5A8D231F644411DAFB235A10A1EFB3CA84A` |
 | 已安装 DLL SHA-256 | 同构建（一致；双开测试的客机副本也一致） |
-| 发布包 | `dist/BomberCrew联机Mod_v1.3.22.zip`，**675804 字节**，SHA-256 `E5944EF0DDF88F783270E6D977D49D7ED25B0D3918D1A3018655631CBE88CED4` |
-| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.3.22 与快速验证清单 |
-| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.3.21.md`、`docs/release-notes/v1.3.22.md` 等 |
+| 发布包 | `dist/BomberCrew联机Mod_v1.3.23.zip`，**676647 字节**，SHA-256 `1850AC6427BA07BB3B2DE6208EE7397FEC4DBF222B9ECA52B1385F04C5991ABD` |
+| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.3.23 与快速验证清单 |
+| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.3.22.md`、`docs/release-notes/v1.3.23.md` 等 |
 
 ## 三、实机验证（v1.3.20：2026-12-19 本机双开，127.0.0.1:27015）
 
@@ -63,14 +63,29 @@
 - **画面**：客机窗口截图确认任务中飞行（兰开斯特、组员列表 Barton/Bensley/Mackenzie/Gordon、速度控制可见）。
 - **结论**：「开始任务后客机卡死/未响应」已修复并双开实测通过。
 
-## 四、v1.3.22 变更（本次）
+## 四、v1.3.23 变更（本次）
+
+- **构建可复现**：SDK 默认把当前 git commit 嵌进 `AssemblyInformationalVersion`
+  （`1.3.22+a533b80…`），包在提交前构建 → 内嵌的是**上一个** commit，提交后重建哈希必变，
+  `artifact consistency` 门禁在 clean checkout 后必失败（本次检查时实际复现：
+  `dist folder DLL is stale` / `zip DLL is stale`）。修复：csproj 加
+  `<Deterministic>true</Deterministic>` 与 `<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>`。
+  实测：DLL 内不再有 40 位 commit 串；`-t:Rebuild` 两次与 verify-all 重新构建哈希一致。
+- **F8 导出诊断日志尾**：`File.ReadAllLines(logPath)` 以 `FileShare.Read` 打开，与 BepInEx 的
+  写句柄冲突 → 用户三份 `CoopDiag.txt` 末尾都是 `(log tail unavailable: Sharing violation …)`。
+  修复：`FileStream(..., FileShare.ReadWrite | FileShare.Delete)` + `StreamReader` 逐行读取。
+- **AcceptLoop 不再被慢链路客机阻塞**：WELCOME 与缓存会话快照从直接 `SendTo` 改为
+  `_outbox.Enqueue(OutMsg{OnlyId=client.Id})`，由发送线程按 FIFO 发出；接受线程立即继续。
+- 无协议变更、无同步行为变更。
+
+## 五、v1.3.22 变更
 
 - **v1.3.22（本次）**：`Sync/StateSync.cs` 敌机位置同步 10Hz→5Hz（每 2 包发一次，非敌机包写 `count=0`
   客机跳过并保留上一次敌机位置/host-fighter 集合；飞机/操控/组员仍 10Hz）+ 热路径缓冲复用
   （`_byKeyScratch`/`_usedScratch`/`_crewScratch` 静态复用）。修「客机越打越卡、敌机一多就卡 + 掉帧 + 飞机抖动」。
 - 无协议语义变更，仅发送节奏/内存优化。
 
-## 五、v1.3.21 变更
+## 六、v1.3.21 变更
 
 - **v1.3.21（本次）**：`Net/NetHost.cs` 大帧分块发送（16KB 一块，逐块 `Write`，对协议透明）
   + 发送超时 `SendTimeout` 1000ms → 5000ms。修「跨网联机（Radmin/VPN 隧道）第二个人连不进来」：
@@ -78,7 +93,7 @@
   （实机：`Guest #N connected → Sent session snapshot → Guest #N disconnected` 反复 8 次）。
 - 无协议变更，仅发送侧更健壮；与 v1.3.20 的「任务内 OP_CANCEL 洪泛卡死」是两个独立问题。
 
-## 六、v1.3.20 / v1.3.19 变更
+## 七、v1.3.20 / v1.3.19 变更
 
 - **v1.3.20（本次）**：`AbilitySync.CaptureCancel` 只在计时器真的「激活→结束」时广播 OP_CANCEL
   （`_activeCache` 去重）；`ApplyCancel` 对已不激活计时器直接返回不调 `FinishEarly`；
@@ -88,7 +103,7 @@
   更新/会话/状态各步 `MarkStep`、客机 `Session taken: phase=… len=…`、
   DBG 行加 `abStartOut/abCancelOut/abStartIn/abCancelIn/abStateIn/abFail`。
 
-## 七、仍未实测 / 需继续实机确认
+## 八、仍未实测 / 需继续实机确认
 
 - 本机双开已确认：连接、会话跟随（menu→airbase→mission）、任务内状态同步、点击同步、暂停 view-only、
   技能计时器同步（开始/取消/对账）均正常；**其余逐项仍需按 [`docs/SMOKE-TEST.md`](SMOKE-TEST.md) 走**：
@@ -98,7 +113,7 @@
 - 出问题时在 F8 面板点 **「导出诊断」**，把**两端各一份 `BepInEx/CoopDiag.txt`** + 第几步 + 复现步骤发我；
   看门狗行 `WATCHDOG: … at step [...]` 会直接给出卡在哪一步。
 
-## 八、此前复核记录（无改动）
+## 九、此前复核记录（无改动）
 
 - `StateSync` 的 `ApplyControlState` / `ApplyFlightState` / `ApplyCrew`；`InteractionSync` 捕获/重放/重试；
   `NetHost` 后台发送线程/超时；`UnitSync.PollBombs/ApplyBombs`；`SessionHooks` 流程拦截与结算后重载；

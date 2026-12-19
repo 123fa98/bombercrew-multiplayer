@@ -23,7 +23,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.3.22";
+        public const string PluginVersion = "1.3.23";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -1132,11 +1132,24 @@ namespace Coop
                 var logPath = System.IO.Path.Combine(bepDir, "LogOutput.log");
                 if (System.IO.File.Exists(logPath))
                 {
-                    string[] lines = System.IO.File.ReadAllLines(logPath);
-                    int from = Math.Max(0, lines.Length - 120);
+                    // v1.3.23: BepInEx keeps LogOutput.log open for WRITING while the
+                    // game runs. File.ReadAllLines opens with FileShare.Read only, which
+                    // is incompatible with that writer handle -> "Sharing violation on
+                    // path ... LogOutput.log" (the old tail was ALWAYS missing in live
+                    // diagnostics). Open with FileShare.ReadWrite so we can read the log
+                    // while BepInEx is still appending to it.
+                    var lines = new List<string>();
+                    using (var fs = new System.IO.FileStream(logPath, System.IO.FileMode.Open,
+                        System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                    using (var reader = new System.IO.StreamReader(fs, System.Text.Encoding.UTF8, true))
+                    {
+                        string line;
+                        while ((line = reader.ReadLine()) != null) lines.Add(line);
+                    }
+                    int from = Math.Max(0, lines.Count - 120);
                     sb.AppendLine();
-                    sb.AppendLine("---- LogOutput.log (last " + (lines.Length - from) + " of " + lines.Length + " lines) ----");
-                    for (int i = from; i < lines.Length; i++) sb.AppendLine(lines[i]);
+                    sb.AppendLine("---- LogOutput.log (last " + (lines.Count - from) + " of " + lines.Count + " lines) ----");
+                    for (int i = from; i < lines.Count; i++) sb.AppendLine(lines[i]);
                 }
             }
             catch (Exception e) { sb.AppendLine("(log tail unavailable: " + e.Message + ")"); }

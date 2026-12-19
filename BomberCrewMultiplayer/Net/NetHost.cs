@@ -258,17 +258,24 @@ namespace Coop.Net
                     }
 
                     // Handshake carries the protocol version and the assigned id.
+                    // v1.3.23: WELCOME and the cached session are queued to the send
+                    // thread instead of written from the accept thread. Writing the
+                    // (up to ~135 KB) cached session inline here could block the
+                    // accept loop for several seconds on a slow link (5 s send
+                    // timeout per 16 KB chunk), delaying every other guest's join.
                     var w = new PayloadWriter();
                     w.Byte(NetIo.PROTOCOL_VERSION);
                     w.Byte((byte)client.Id);
                     w.Str(Environment.UserName ?? "host");
-                    SendTo(client, NetIo.Build(NetIo.MSG_WELCOME, w.ToArray()));
+                    _outbox.Enqueue(new OutMsg
+                    { Data = NetIo.Build(NetIo.MSG_WELCOME, w.ToArray()), OnlyId = client.Id });
 
                     // A guest joining mid-game needs the current lobby/mission state
                     // immediately; the periodic 0.5 s poll would be too slow.
                     byte[] session = _lastSession;
                     if (session != null)
-                        SendTo(client, NetIo.Build(NetIo.MSG_SESSION, session));
+                        _outbox.Enqueue(new OutMsg
+                        { Data = NetIo.Build(NetIo.MSG_SESSION, session), OnlyId = client.Id });
 
                     client.RecvThread = new Thread(RecvLoop)
                     { IsBackground = true, Name = "CoopRecv" + client.Id };

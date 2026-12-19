@@ -1,4 +1,4 @@
-# Bomber Crew 联机 Mod（当前版本 v1.3.22 · 最多 4 人 · 独立视角 · 各操作同步）
+# Bomber Crew 联机 Mod（当前版本 v1.3.23 · 最多 4 人 · 独立视角 · 各操作同步）
 
 给单机的《Bomber Crew》加真正的联机：**最多 4 人各跑一个游戏窗口，各有自己的视角、自己的鼠标、
 自己的选中组员，共用同一架飞机同时操作。** 不是"共用一块画面"，也不是"轮流点"。
@@ -9,10 +9,10 @@
 > 同步模型/权威口径见 [`docs/SYNC-MODEL.md`](docs/SYNC-MODEL.md)，
 > 动作与通道的完整对照表见 [`docs/SYNC-COVERAGE.md`](docs/SYNC-COVERAGE.md)。
 >
-> **所有联机电脑必须用同一版本的插件**（当前 **1.3.22**，网络协议 v2，与 1.0.0 ~ 1.3.21 兼容；
+> **所有联机电脑必须用同一版本的插件**（当前 **1.3.23**，网络协议 v2，与 1.0.0 ~ 1.3.22 兼容；
 > 与 v0.9.1 及更早版本不能混连，握手会提示"协议版本不一致"）。
 >
-> **全部历史版本（v0.2 ~ v1.3.22，共 60 个安装包）已发布到
+> **全部历史版本（v0.2 ~ v1.3.23，共 61 个安装包）已发布到
 > [GitHub Releases](https://github.com/123fa98/bombercrew-multiplayer/releases)**：
 > 每个版本一个 tag + 一个 `BomberCrewCoop_v<版本>.zip` 附件，Release 正文即该版本的发布说明。
 
@@ -20,12 +20,12 @@
 
 ## 安装（每台电脑都要做）
 
-1. 完全退出游戏；把 `dist/BomberCrew联机Mod_v1.3.22/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
+1. 完全退出游戏；把 `dist/BomberCrew联机Mod_v1.3.23/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
    解压到游戏根目录（与 `BomberCrew.exe` 同级），`BepInEx/plugins` 里**只留**
    `BomberCrewMultiplayer.dll`（同名旧名 `BomberCrewDualMouse.dll` 会被编译安装自动清理）。
 2. 启动游戏，`BepInEx/LogOutput.log` 应出现 `Harmony patched NN game methods.`、
    `Hull damage hooks installed on 9 bomber part types.`，且没有 `Patch check: … has NO patch`。
-3. 详细说明见 `dist/BomberCrew联机Mod_v1.3.22/使用说明.txt`。
+3. 详细说明见 `dist/BomberCrew联机Mod_v1.3.23/使用说明.txt`。
 
 ## 快速开始
 
@@ -36,7 +36,7 @@
 5. 房主 F8【强制同步】：一键把权威状态打包推给所有客机（兜底）。任务中推全量任务状态；机库会让客机按房主存档重载机库；主菜单会让客机跟随回主菜单。
 6. ESC = 本地查看界面（不暂停仿真）；再按 ESC 关闭，不影响别人。客机退出用 F8【断开连接】。
 
-## 现在同步了什么（v1.3.22）
+## 现在同步了什么（v1.3.23）
 
 | 类别 | 说明 |
 |---|---|
@@ -57,6 +57,7 @@
 
 | 版本 | 重点 |
 |---|---|
+| **v1.3.23** | **工程/诊断修复**：① 构建可复现（不再把 git commit 嵌进 DLL 版本串 → 提交后重建字节一致，`verify-all` 的交付物一致性门禁不再漂）；② F8 导出诊断的日志尾改为 `FileShare.ReadWrite` 读取，修复 `Sharing violation`（以前导出的 CoopDiag 日志尾永远是空的）；③ `NetHost` 接受连接线程不再直接写会话快照（改走发送队列），慢链路入房不拖慢其他人连接 |
 | **v1.3.22** | **优化联机卡顿**：敌机位置同步 10Hz→5Hz（飞机/操控/组员仍 10Hz，敌机带宽与客机处理量减半）；热路径缓冲复用（消除每包 `new` 字典/数组/List 的 GC 顿卡）。针对「客机越打越卡、敌机一多就卡 + 掉帧」 |
 | **v1.3.21** | **修「跨网联机第二个人连不进来」**：主机给新客机发 ~135KB 会话快照时一次 `Write` 整帧 + `SendTimeout=1000ms`，链路一慢就超时把客机踢掉（实机：Radmin VPN 下第二个客机「连上→发快照→断开」反复 8 次）。现在大帧分块 16KB 逐块发送 + 发送超时 1s→5s |
 | **v1.3.20** | **修「开始任务后客机卡死/未响应」**：无人炮塔每帧对 6 个技能计时器调 `FinishEarly()` → `CaptureCancel` 每条都广播 OP_CANCEL（~1500+/秒）灌满客机收件循环、主线程卡死。现在只在计时器真的激活→结束时广播（状态缓存去重），客机跳过已结束计时器的取消，两端收件循环每帧限 200 条；并修 2 条启动自检假告警。**首次双开实机验证通过**（房主开始任务 C02_M03 → 客机 ~2 秒跟进任务并正常飞行） |
@@ -151,7 +152,7 @@ tools/
   ActionAudit/            静态校验：补丁目标/字段/注入参数（用 Cecil 读真实游戏 DLL）
   VerifyPatches/          静态校验：补丁目标签名与反射字段
   DllProbe/               Cecil 小工具（看类型/字段/IL）
-  check-patch-coverage.py 补丁类 ↔ 审计清单覆盖率检查（80/80）
+  check-patch-coverage.py 补丁类 ↔ 审计清单覆盖率检查（85/85）
   check-kinds.py          MSG_CMD 指令号空间冲突/漏路由检查
   check-following.py      客机跟随流程调用必须包在 SessionFollow.Run（防被自身拦截挡住）
   check-fields.py         反射字段 + 动态安装补丁目标覆盖率检查：源码里 AccessTools.Field 与 harmony.Patch 用到的必须都在审计/VerifyPatches 清单里
@@ -189,13 +190,13 @@ python tools/verify-all.py                            # 一键跑全部门禁（
 python tools/pack.py
 ```
 
-当前结果（v1.1.9）：构建 0 错误；ActionAudit **182 verified / 0 failures**；
-VerifyPatches **ALL PATCH TARGETS VERIFIED**；`check-patch-coverage.py` **ALL PATCH CLASSES COVERED（80/80）**；
-`check-kinds.py` **KIND SPACE CLEAN（52 常量无冲突/无未路由）**；`check-following.py` **FOLLOW GUARD CLEAN**；`check-fields.py` **FIELD COVERAGE CLEAN**；`CheckPatchParams` **85 verified / 0 bad**；`check-artifacts.py` **ARTIFACTS CONSISTENT**；传输层自动化测试 `test/NetTest` **84 passed / 0 failed**。
+当前结果（v1.3.23）：构建 0 错误 / 0 警告；ActionAudit **182 verified / 0 failures**；
+VerifyPatches **ALL PATCH TARGETS VERIFIED**；`check-patch-coverage.py` **ALL PATCH CLASSES COVERED（85/85）**；
+`check-kinds.py` **KIND SPACE CLEAN（53 常量无冲突/无未路由）**；`check-following.py` **FOLLOW GUARD CLEAN**；`check-fields.py` **FIELD COVERAGE CLEAN**；`check-patch-safety.py` **PATCH SAFETY CLEAN**；`CheckPatchParams` **85 verified / 0 bad**；`check-docs.py` **DOCS CONSISTENT**；`check-artifacts.py` **ARTIFACTS CONSISTENT**；传输层自动化测试 `test/NetTest` **84 passed / 0 failed**。
 
 ## 发布到 GitHub Releases
 
-- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.3.22.md`
+- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.3.23.md`
 - **全部历史版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release_all.py`
   （枚举 `dist/BomberCrew联机Mod_v*.zip`，按版本号从旧到新建 tag + Release + 附件 `BomberCrewCoop_v<版本>.zip`；
   Release 正文取 `docs/release-notes/v<版本>.md`，末尾自动附安装包大小/SHA-256；**幂等**，已一致则跳过；

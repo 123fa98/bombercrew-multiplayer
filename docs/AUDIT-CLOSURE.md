@@ -1,10 +1,10 @@
 # 老审计（v0.9.1 · `docs/ACTION-AUDIT.md`）12 项缺口关闭对照
 
 > `docs/ACTION-AUDIT.md` 是 v0.9.1 时期的动作审计，末尾列了 **7 项「部分可用」+ 5 类「不可用」**。
-> 这份表逐项对到当前代码（v1.3.22），说明每一项在哪一版关掉、现在由哪条通道/哪个门禁守着。
+> 这份表逐项对到当前代码（v1.3.23），说明每一项在哪一版关掉、现在由哪条通道/哪个门禁守着。
 > 逐版本细节见 `docs/release-notes/`；当前覆盖表见 `docs/SYNC-COVERAGE.md`。
 
-| # | v0.9.1 审计结论 | 现在（v1.3.22） | 实现位置 / 验证 |
+| # | v0.9.1 审计结论 | 现在（v1.3.23） | 实现位置 / 验证 |
 |---|---|---|---|
 | 1 | 中止任务/返航：纯事件、无快照兜底 | **已同步 + 对账**（v1.0.9） | `KIND_ABORT(13)` 事件 + `KIND_OBJ(44)` 尾部 `aborted` 位随 2Hz 清单下发，`CombatSync.ApplyObjectives` 发现分歧调 `SetAbort`（日志 `Abort state reconciled to host: …`）；`ForceSync` 也带 abort |
 | 2 | 站台锁定/解锁：不可用（仅点击重放） | **已同步**（v1.0.9） | 语义补丁 `Station.SetLockedInStation` → `KIND_STATION_LOCK(37)`；另入 1Hz `KIND_AIRCRAFT(38)` 的 `lockMask` 对账（`PeriodicSync.BuildStationLockMask/ApplyStationLockMask`），`ForceSync` 也带 |
@@ -21,7 +21,7 @@
 
 ## 现在守这些缺口的东西
 
-- `docs/SYNC-COVERAGE.md`：逐动作/通道覆盖表（当前 v1.3.22）。
+- `docs/SYNC-COVERAGE.md`：逐动作/通道覆盖表（当前 v1.3.23）。
 - `python tools/verify-all.py`（16 步）：补丁目标（ActionAudit 182）、补丁类覆盖 85/85、参数注入（85 verified/0 bad）、
   异常安全（PATCH SAFETY CLEAN）、KIND 空间、跟随门禁、字段覆盖、文档一致、交付物/安装布局一致、传输层 84 断言。
 - 实机对应步骤见 `docs/SMOKE-TEST.md` 第 3 段（基础操作）与第 5 段（任务清单 / 中止 / 返航）。

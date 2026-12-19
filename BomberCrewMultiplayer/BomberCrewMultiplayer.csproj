@@ -10,7 +10,19 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>none</DebugType>
-    <Version>1.3.22</Version>
+    <Version>1.3.23</Version>
+    <!--
+      v1.3.23: reproducible builds.
+      The SDK appends "+<current git commit>" to AssemblyInformationalVersion by
+      default (IncludeSourceRevisionInInformationalVersion). A package built before
+      its own commit therefore embeds the PREVIOUS commit, and any rebuild after the
+      commit produces a different DLL hash -> tools/check-artifacts.py
+      ("built == installed == dist == zip") fails on every fresh checkout.
+      Turning the source-revision suffix off + Deterministic makes the DLL depend
+      only on the sources, so rebuilds stay byte-identical to the packaged DLL.
+    -->
+    <Deterministic>true</Deterministic>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

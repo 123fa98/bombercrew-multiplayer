@@ -6,11 +6,11 @@
 
 Steps:
   1. build tools (VerifyPatches, ActionAudit) + the plugin (Release, no install)
-  2. tools/ActionAudit      -> 130 verified / 0 warnings / 0 failures
+  2. tools/ActionAudit      -> 182 verified / 0 warnings / 0 failures
   3. tools/VerifyPatches    -> ALL PATCH TARGETS VERIFIED
   4. tools/check-patch-coverage.py -> ALL PATCH CLASSES COVERED
   5. tools/check-kinds.py   -> KIND SPACE CLEAN
-  6. test/NetTest           -> 77+ passed / 0 failed   (~14 s, uses real loopback TCP)
+  6. test/NetTest           -> 84 passed / 0 failed   (~17 s, uses real loopback TCP)
 Exit code 0 only if every step passes.
 """
 import os
