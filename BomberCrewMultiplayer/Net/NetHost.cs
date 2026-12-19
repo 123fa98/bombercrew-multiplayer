@@ -24,6 +24,9 @@ namespace Coop.Net
 
         private const int PingIntervalMs = 2000;
         private const int TimeoutMs = 8000;
+        /// <summary>Outbound write granularity (see SendTo). Large frames are sliced
+        /// so a single write never trips the socket send-timeout on a slow tunnel.</summary>
+        private const int SendChunkSize = 16 * 1024;
 
         private sealed class Client
         {
@@ -237,7 +240,14 @@ namespace Coop.Net
                 try
                 {
                     tcp.NoDelay = true;
-                    tcp.SendTimeout = 1000;      // one slow guest must not stall the others
+                    // v1.3.21: a session snapshot can carry ~135 KB of save JSON.
+                    // A single Stream.Write of that whole frame could exceed the
+                    // send-timeout on a slow tunnel (Radmin/VPN relay) and get the
+                    // guest dropped right after "sent session". SendTo() now writes
+                    // large frames in bounded chunks, so each write stays well under
+                    // this timeout; 5 s is still enough of a cap that one stalled
+                    // guest cannot block the send loop forever.
+                    tcp.SendTimeout = 5000;
                     client.Stream = tcp.GetStream();
 
                     lock (_clientsLock)
@@ -436,7 +446,17 @@ namespace Coop.Net
             {
                 lock (c.SendLock)
                 {
-                    c.Stream.Write(msg, 0, msg.Length);
+                    // v1.3.21: write in bounded slices. A ~135 KB session frame over
+                    // a slow tunnel would otherwise be one giant blocking write that
+                    // trips the socket send-timeout; 16 KB chunks each complete well
+                    // inside it and let a slow-but-alive guest finish the transfer.
+                    int off = 0;
+                    while (off < msg.Length)
+                    {
+                        int n = Math.Min(SendChunkSize, msg.Length - off);
+                        c.Stream.Write(msg, off, n);
+                        off += n;
+                    }
                     c.Stream.Flush();
                 }
             }

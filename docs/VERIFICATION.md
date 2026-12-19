@@ -1,7 +1,7 @@
-# 验证快照（v1.3.20 · 离线门禁全过 · 首次双开实机验证通过）
+# 验证快照（v1.3.21 · 离线门禁全过）
 
-> 快照时间：2026-12-19 10:27（Asia/Shanghai）
-> 插件版本：**v1.3.20**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
+> 快照时间：2026-12-19 12:12（Asia/Shanghai）
+> 插件版本：**v1.3.21**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
 > 复现方式：在仓库根目录运行 `dotnet build BomberCrewMultiplayer/BomberCrewMultiplayer.csproj -c Release`
 > （自动安装到游戏目录）→ `python tools/pack.py` → `python tools/verify-all.py`。
 
@@ -29,13 +29,13 @@
 | 项 | 值 |
 |---|---|
 | 已安装 DLL | `D:\steam\steamapps\common\BomberCrew\BepInEx\plugins\BomberCrewMultiplayer.dll`，**179712 字节** |
-| 构建 DLL SHA-256 | `E46757DB9F226F7955DCB587D69BE7E1DB07EE24D76802B8EBAA60BFD5453037` |
+| 构建 DLL SHA-256 | `D171F5C68C43667C95F3609CD3BC4DE112F800369EABC1E774C2B466DFC40ABB` |
 | 已安装 DLL SHA-256 | 同构建（一致；双开测试的客机副本也一致） |
-| 发布包 | `dist/BomberCrew联机Mod_v1.3.20.zip`，**674744 字节**，SHA-256 `C1429E19FC019134BCBE74814D27D131F1B5F6197016DF1AB119B52DFD26A690` |
-| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.3.20 与快速验证清单 |
-| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.3.19.md`、`docs/release-notes/v1.3.20.md` 等 |
+| 发布包 | `dist/BomberCrew联机Mod_v1.3.21.zip`，**675296 字节**，SHA-256 `6DEC7831AD4BBD358CDBBDDF784B30474471979A8E1F16C7F0060AB83D156726` |
+| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.3.21 与快速验证清单 |
+| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.3.20.md`、`docs/release-notes/v1.3.21.md` 等 |
 
-## 三、实机验证（2026-12-19，本机双开 v1.3.20，127.0.0.1:27015）
+## 三、实机验证（v1.3.20：2026-12-19 本机双开，127.0.0.1:27015）
 
 方法：同一台机器两个实例（房主用游戏目录、客机用 `_dualtest/guest_game` 复制目录以分开 BepInEx 日志与配置），
 `BCDM_AUTO=host` / `BCDM_AUTO=join:127.0.0.1` 自动建房/加入，`BCDM_DEBUG=1` 打 DBG 行 + 主线程看门狗；
@@ -63,7 +63,15 @@
 - **画面**：客机窗口截图确认任务中飞行（兰开斯特、组员列表 Barton/Bensley/Mackenzie/Gordon、速度控制可见）。
 - **结论**：「开始任务后客机卡死/未响应」已修复并双开实测通过。
 
-## 四、v1.3.20 / v1.3.19 变更
+## 四、v1.3.21 变更（本次）
+
+- **v1.3.21（本次）**：`Net/NetHost.cs` 大帧分块发送（16KB 一块，逐块 `Write`，对协议透明）
+  + 发送超时 `SendTimeout` 1000ms → 5000ms。修「跨网联机（Radmin/VPN 隧道）第二个人连不进来」：
+  主机给新客机发 ~135KB 会话快照时一次 `Write` 整帧 + 1 秒超时，慢链路一次写超时就把客机踢掉
+  （实机：`Guest #N connected → Sent session snapshot → Guest #N disconnected` 反复 8 次）。
+- 无协议变更，仅发送侧更健壮；与 v1.3.20 的「任务内 OP_CANCEL 洪泛卡死」是两个独立问题。
+
+## 五、v1.3.20 / v1.3.19 变更
 
 - **v1.3.20（本次）**：`AbilitySync.CaptureCancel` 只在计时器真的「激活→结束」时广播 OP_CANCEL
   （`_activeCache` 去重）；`ApplyCancel` 对已不激活计时器直接返回不调 `FinishEarly`；
@@ -73,7 +81,7 @@
   更新/会话/状态各步 `MarkStep`、客机 `Session taken: phase=… len=…`、
   DBG 行加 `abStartOut/abCancelOut/abStartIn/abCancelIn/abStateIn/abFail`。
 
-## 五、仍未实测 / 需继续实机确认
+## 六、仍未实测 / 需继续实机确认
 
 - 本机双开已确认：连接、会话跟随（menu→airbase→mission）、任务内状态同步、点击同步、暂停 view-only、
   技能计时器同步（开始/取消/对账）均正常；**其余逐项仍需按 [`docs/SMOKE-TEST.md`](SMOKE-TEST.md) 走**：
@@ -83,7 +91,7 @@
 - 出问题时在 F8 面板点 **「导出诊断」**，把**两端各一份 `BepInEx/CoopDiag.txt`** + 第几步 + 复现步骤发我；
   看门狗行 `WATCHDOG: … at step [...]` 会直接给出卡在哪一步。
 
-## 六、此前复核记录（无改动）
+## 七、此前复核记录（无改动）
 
 - `StateSync` 的 `ApplyControlState` / `ApplyFlightState` / `ApplyCrew`；`InteractionSync` 捕获/重放/重试；
   `NetHost` 后台发送线程/超时；`UnitSync.PollBombs/ApplyBombs`；`SessionHooks` 流程拦截与结算后重载；

@@ -10,7 +10,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>none</DebugType>
-    <Version>1.3.20</Version>
+    <Version>1.3.21</Version>
   </PropertyGroup>
 
   <ItemGroup>
