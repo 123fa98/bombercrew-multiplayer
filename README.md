@@ -11,6 +11,10 @@
 >
 > **所有联机电脑必须用同一版本的插件**（当前 **1.3.20**，网络协议 v2，与 1.0.0 ~ 1.3.18 兼容；
 > 与 v0.9.1 及更早版本不能混连，握手会提示"协议版本不一致"）。
+>
+> **全部历史版本（v0.2 ~ v1.3.20，共 58 个安装包）已发布到
+> [GitHub Releases](https://github.com/123fa98/bombercrew-multiplayer/releases)**：
+> 每个版本一个 tag + 一个 `BomberCrewCoop_v<版本>.zip` 附件，Release 正文即该版本的发布说明。
 
 ---
 
@@ -155,7 +159,8 @@ tools/
   check-patch-safety.py   补丁异常安全：87 个 Prefix/Postfix/Finalizer 必须自带 try/catch（或其调用链有 try/catch / 纯赋值），异常不能漏进游戏方法
   verify-all.py           一键跑全部门禁（构建+审计+覆盖率+指令号+测试）
   NetTest/                传输层+编解码自动化测试（真实 NetIo/NetHost/NetGuest 源码，17 组 84 断言）
-  pack.py / release.py    打包到 dist/BomberCrew联机Mod_v<版本>.zip
+  pack.py / release.py    打包到 dist/BomberCrew联机Mod_v<版本>.zip / 发布当前版本到 GitHub Releases
+  release_all.py          批量发布 dist 下全部历史版本到 GitHub Releases（幂等：已一致则跳过）
 docs/
   SYNC-COVERAGE.md        当前动作/通道覆盖表
   SYNC-MODEL.md           同步模型与判定规则
