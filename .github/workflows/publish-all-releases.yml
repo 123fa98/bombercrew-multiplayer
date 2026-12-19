@@ -1,0 +1,38 @@
+name: Publish all releases
+
+# 把 dist/ 下全部历史版本的 zip 批量发布到 GitHub Releases。
+# 触发方式：
+#   1) 推送到 release-assets 分支（该分支在 main 的基础上多了 dist/*.zip）——推荐，无需本地 token；
+#   2) 在 Actions 页面手动 Run workflow（workflow_dispatch）。
+# 脚本 tools/release_all.py 是幂等的：已存在且内容一致的 release/附件会跳过。
+
+on:
+  push:
+    branches:
+      - release-assets
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-all-releases
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Publish all versions
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python tools/release_all.py --delay 0.5
