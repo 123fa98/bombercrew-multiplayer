@@ -191,6 +191,18 @@ python tools/pack.py
 VerifyPatches **ALL PATCH TARGETS VERIFIED**；`check-patch-coverage.py` **ALL PATCH CLASSES COVERED（80/80）**；
 `check-kinds.py` **KIND SPACE CLEAN（52 常量无冲突/无未路由）**；`check-following.py` **FOLLOW GUARD CLEAN**；`check-fields.py` **FIELD COVERAGE CLEAN**；`CheckPatchParams` **85 verified / 0 bad**；`check-artifacts.py` **ARTIFACTS CONSISTENT**；传输层自动化测试 `test/NetTest` **84 passed / 0 failed**。
 
+## 发布到 GitHub Releases
+
+- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.3.20.md`
+- **全部历史版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release_all.py`
+  （枚举 `dist/BomberCrew联机Mod_v*.zip`，按版本号从旧到新建 tag + Release + 附件 `BomberCrewCoop_v<版本>.zip`；
+  Release 正文取 `docs/release-notes/v<版本>.md`，末尾自动附安装包大小/SHA-256；**幂等**，已一致则跳过；
+  `--dry-run` 只列计划，`--only` / `--from` / `--to` 可筛选版本）
+- **没有本地 token 时**：把 `dist/*.zip` 推到 `release-assets` 分支（= main + `dist/*.zip`），
+  `.github/workflows/publish-all-releases.yml` 会用 Actions 自带的 `GITHUB_TOKEN`（`contents: write`）
+  自动跑 `release_all.py` 发布全部版本；也可以在 Actions 页面手动 Run workflow。
+  注意：token 需要 fine-grained PAT 且对本仓库有 **Contents: Read and write** 权限（classic PAT 需 `repo`）。
+
 ## 配置 / 网络
 
 - 端口默认 UDP 不涉及：房主监听 **TCP 27015**（F8 面板可改，`BepInEx/config/...` 里也保存上次 IP）。
