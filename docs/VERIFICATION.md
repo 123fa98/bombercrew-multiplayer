@@ -7,7 +7,7 @@
 
 ---
 
-## 一、离线门禁（`python tools/verify-all.py`，16 步）
+## 一、离线门禁（`python tools/verify-all.py`，15 步）
 
 | 门禁 | 结果 | 覆盖内容 |
 |---|---|---|

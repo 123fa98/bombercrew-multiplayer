@@ -22,6 +22,6 @@
 ## 现在守这些缺口的东西
 
 - `docs/SYNC-COVERAGE.md`：逐动作/通道覆盖表（当前 v1.3.23）。
-- `python tools/verify-all.py`（16 步）：补丁目标（ActionAudit 182）、补丁类覆盖 85/85、参数注入（85 verified/0 bad）、
+- `python tools/verify-all.py`（15 步）：补丁目标（ActionAudit 182）、补丁类覆盖 85/85、参数注入（85 verified/0 bad）、
   异常安全（PATCH SAFETY CLEAN）、KIND 空间、跟随门禁、字段覆盖、文档一致、交付物/安装布局一致、传输层 84 断言。
 - 实机对应步骤见 `docs/SMOKE-TEST.md` 第 3 段（基础操作）与第 5 段（任务清单 / 中止 / 返航）。
