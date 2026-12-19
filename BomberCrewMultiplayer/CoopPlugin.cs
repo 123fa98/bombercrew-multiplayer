@@ -23,7 +23,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.3.21";
+        public const string PluginVersion = "1.3.22";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;

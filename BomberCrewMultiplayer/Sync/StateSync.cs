@@ -66,6 +66,15 @@ namespace Coop
         // valid pose packet and spammed "Mission mismatch".
         private static string _lastStableScene = "";
 
+        // v1.3.22: fighter snapshots go out every OTHER state packet (~5 Hz) to cut
+        // bandwidth and per-packet enemy work when the sky fills up; the pose/control/
+        // crew section still runs at the full state rate. Hot-path scratch buffers are
+        // reused to avoid per-packet allocations (Mono GC churn -> frame stutter).
+        private static int _fighterTick;
+        private static readonly List<CrewmanAvatar> _crewScratch = new List<CrewmanAvatar>();
+        private static readonly Dictionary<ushort, FighterPlane> _byKeyScratch = new Dictionary<ushort, FighterPlane>();
+        private static bool[] _usedScratch = new bool[0];
+
         private static FieldInfo FlightStateField
         {
             get
@@ -191,22 +200,22 @@ namespace Coop
             w.Byte(hostOnGround ? (byte)1 : (byte)0);
 
             // ---- crew life state ----
-            List<CrewmanAvatar> crew = new List<CrewmanAvatar>();
+            _crewScratch.Clear();
             try
             {
                 var spawner = Singleton<CrewSpawner>.Instance;
                 if (spawner != null)
                 {
                     foreach (var p in spawner.GetAllCrew())
-                        if (p != null && p.m_spawnedAvatar != null) crew.Add(p.m_spawnedAvatar);
+                        if (p != null && p.m_spawnedAvatar != null) _crewScratch.Add(p.m_spawnedAvatar);
                 }
             }
             catch { }
 
-            w.Byte((byte)Mathf.Clamp(crew.Count, 0, 16));
-            for (int i = 0; i < crew.Count; i++)
+            w.Byte((byte)Mathf.Clamp(_crewScratch.Count, 0, 16));
+            for (int i = 0; i < _crewScratch.Count; i++)
             {
-                CrewmanAvatar av = crew[i];
+                CrewmanAvatar av = _crewScratch[i];
                 bool dead = false, countingDown = false, bailedOut = false;
                 try
                 {
@@ -222,39 +231,49 @@ namespace Coop
             }
 
             // ---- fighters (with stable wing/index id) ----
-            List<FighterPlane> fighters = null;
-            try { fighters = Singleton<FighterCoordinator>.Instance.GetAllFighters(); }
-            catch { }
-
-            int count = 0;
-            if (fighters != null)
-                for (int i = 0; i < fighters.Count; i++)
-                    if (fighters[i] != null) count++;
-
-            if (count > MaxEnemies) count = MaxEnemies;
-            w.Byte((byte)count);
-
-            if (fighters != null)
+            // v1.3.22: emitted every OTHER snapshot (~5 Hz). Fighters are the bulk of
+            // the packet (up to 48 x 31 bytes) and don't need 10 Hz updates; the
+            // off-snapshots carry a zero count so the guest keeps the last positions.
+            if ((_fighterTick++ & 1) == 0)
             {
-                int written = 0;
-                for (int i = 0; i < fighters.Count && written < count; i++)
+                List<FighterPlane> fighters = null;
+                try { fighters = Singleton<FighterCoordinator>.Instance.GetAllFighters(); }
+                catch { }
+
+                int count = 0;
+                if (fighters != null)
+                    for (int i = 0; i < fighters.Count; i++)
+                        if (fighters[i] != null) count++;
+
+                if (count > MaxEnemies) count = MaxEnemies;
+                w.Byte((byte)count);
+
+                if (fighters != null)
                 {
-                    FighterPlane fp = fighters[i];
-                    if (fp == null) continue;
-                    written++;
+                    int written = 0;
+                    for (int i = 0; i < fighters.Count && written < count; i++)
+                    {
+                        FighterPlane fp = fighters[i];
+                        if (fp == null) continue;
+                        written++;
 
-                    ushort key = FighterKey(fp);
+                        ushort key = FighterKey(fp);
 
-                    Vector3 local = bomber.transform.InverseTransformPoint(fp.transform.position);
-                    Quaternion fr = fp.transform.rotation;
-                    bool dead = false;
-                    try { dead = fp.IsDestroyed(); } catch { }
+                        Vector3 local = bomber.transform.InverseTransformPoint(fp.transform.position);
+                        Quaternion fr = fp.transform.rotation;
+                        bool dead = false;
+                        try { dead = fp.IsDestroyed(); } catch { }
 
-                    w.UShort(key);
-                    w.Float(local.x); w.Float(local.y); w.Float(local.z);
-                    w.Float(fr.x); w.Float(fr.y); w.Float(fr.z); w.Float(fr.w);
-                    w.Byte(dead ? (byte)1 : (byte)0);
+                        w.UShort(key);
+                        w.Float(local.x); w.Float(local.y); w.Float(local.z);
+                        w.Float(fr.x); w.Float(fr.y); w.Float(fr.z); w.Float(fr.w);
+                        w.Byte(dead ? (byte)1 : (byte)0);
+                    }
                 }
+            }
+            else
+            {
+                w.Byte(0);
             }
 
             Sent++;
@@ -374,7 +393,11 @@ namespace Coop
             ApplyCrew(r, crewCount);
 
             int count = r.Byte();
-            ApplyEnemies(bomber, r, count);
+            // v1.3.22: zero means "no fighters this snapshot" (sent every other packet
+            // at ~5 Hz). Skip ApplyEnemies so the guest keeps the last enemy positions
+            // and the host-fighter set untouched.
+            if (count > 0)
+                ApplyEnemies(bomber, r, count);
 
             Applied++;
         }
@@ -844,14 +867,14 @@ namespace Coop
         {
             if (crewCount <= 0) return;
 
-            List<CrewmanAvatar> crew = new List<CrewmanAvatar>();
+            _crewScratch.Clear();
             try
             {
                 var spawner = Singleton<CrewSpawner>.Instance;
                 if (spawner != null)
                 {
                     foreach (var p in spawner.GetAllCrew())
-                        if (p != null && p.m_spawnedAvatar != null) crew.Add(p.m_spawnedAvatar);
+                        if (p != null && p.m_spawnedAvatar != null) _crewScratch.Add(p.m_spawnedAvatar);
                 }
             }
             catch { }
@@ -862,8 +885,8 @@ namespace Coop
                 bool countingDown = r.Byte() != 0;
                 bool bailedOut = r.Byte() != 0;
 
-                if (i >= crew.Count) continue;
-                CrewmanAvatar av = crew[i];
+                if (i >= _crewScratch.Count) continue;
+                CrewmanAvatar av = _crewScratch[i];
                 if (av == null) continue;
 
                 try
@@ -905,8 +928,8 @@ namespace Coop
             int n = Mathf.Clamp(count, 0, MaxEnemies);
             _hostFighterIds.Clear();   // v1.3.10: rebuilt from this snapshot's matches
 
-            // Build a key -> fighter map for stable binding.
-            Dictionary<ushort, FighterPlane> byKey = new Dictionary<ushort, FighterPlane>();
+            // Build a key -> fighter map for stable binding (scratch buffer reused).
+            _byKeyScratch.Clear();
             if (fighters != null)
             {
                 try
@@ -920,14 +943,16 @@ namespace Coop
                             if (wing == null) continue;
                             var list = wing.GetAllFighters();
                             for (int k = 0; k < list.Count; k++)
-                                byKey[(ushort)((w << 8) | (k & 0xFF))] = list[k];
+                                _byKeyScratch[(ushort)((w << 8) | (k & 0xFF))] = list[k];
                         }
                     }
                 }
                 catch { }
             }
 
-            bool[] used = new bool[fighters != null ? fighters.Count : 0];
+            int fc = fighters != null ? fighters.Count : 0;
+            if (_usedScratch.Length < fc) _usedScratch = new bool[fc];
+            for (int i = 0; i < fc; i++) _usedScratch[i] = false;
 
             for (int i = 0; i < n; i++)
             {
@@ -948,7 +973,7 @@ namespace Coop
                 // a mismatch -> fall through to nearest-distance matching instead.
                 FighterPlane fp = null;
                 int fpIndex = -1;
-                if (key != 0xFFFF && byKey.TryGetValue(key, out fp))
+                if (key != 0xFFFF && _byKeyScratch.TryGetValue(key, out fp))
                 {
                     for (int f = 0; f < (fighters != null ? fighters.Count : 0); f++)
                         if (fighters[f] == fp) { fpIndex = f; break; }
@@ -960,13 +985,13 @@ namespace Coop
                 }
 
                 // 2) fall back to nearest un-used fighter.
-                if (fp == null || fpIndex < 0 || (fpIndex >= 0 && used[fpIndex]))
+                if (fp == null || fpIndex < 0 || (fpIndex >= 0 && _usedScratch[fpIndex]))
                 {
                     int best = -1;
                     float bestDist = float.MaxValue;
                     for (int f = 0; f < (fighters != null ? fighters.Count : 0); f++)
                     {
-                        if (used[f] || fighters[f] == null) continue;
+                        if (_usedScratch[f] || fighters[f] == null) continue;
                         float d = (fighters[f].transform.position - world).sqrMagnitude;
                         if (d < bestDist) { bestDist = d; best = f; }
                     }
@@ -975,7 +1000,7 @@ namespace Coop
                     fpIndex = best;
                 }
 
-                used[fpIndex] = true;
+                _usedScratch[fpIndex] = true;
                 try { _hostFighterIds.Add(fp.GetInstanceID()); } catch { }
 
                 try
