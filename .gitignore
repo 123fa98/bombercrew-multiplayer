@@ -18,6 +18,10 @@ dist/
 *.log
 BepInEx/LogOutput.log
 
+# ---- Python 缓存 ----
+__pycache__/
+*.pyc
+
 # ---- 系统 ----
 Thumbs.db
 .DS_Store
