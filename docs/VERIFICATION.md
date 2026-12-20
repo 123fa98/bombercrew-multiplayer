@@ -1,7 +1,7 @@
-# 验证快照（v1.3.23 · 离线门禁全过）
+# 验证快照（v1.4.0 · 离线门禁全过 + Steam P2P 回环测试 24/24）
 
-> 快照时间：2026-12-19 18:20（Asia/Shanghai）
-> 插件版本：**v1.3.23**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
+> 快照时间：2026-12-20 12:15（Asia/Shanghai）
+> 插件版本：**v1.4.0**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
 > 复现方式：在仓库根目录运行 `dotnet build BomberCrewMultiplayer/BomberCrewMultiplayer.csproj -c Release`
 > （自动安装到游戏目录）→ `python tools/pack.py` → `python tools/verify-all.py`。
 
@@ -23,17 +23,18 @@
 | docs consistency | **DOCS CONSISTENT** | 文档引用的 24 个 F8 标签 + 24 个日志关键字仍在源码；`docs/SMOKE-TEST.md`、`README.md`、当前版本 `dist/.../使用说明.txt` 必含关键计数/日志行（如 `Hosting on 0.0.0.0:`、`Connected to host`、`Hull damage hooks installed on 9 bomber part types.`、`断流放行`） |
 | artifact consistency | **ARTIFACTS CONSISTENT** | 构建 DLL = 已安装 DLL = dist 目录 DLL = zip 内 DLL（SHA-256）；csproj `<Version>`、DLL 内 UTF-16 版本串、`使用说明.txt` 文本与文件头、`docs/release-notes/v{ver}.md`、`README.md`「当前版本 v{ver}」全部一致；**安装布局**：`winhttp.dll`、`doorstop_config.ini`、`BepInEx/core/BepInEx.dll`、`0Harmony.dll` 在位、plugins 里无旧名 `BomberCrewDualMouse.dll` |
 | transport tests | **84 passed / 0 failed**（约 17.5 s） | `test/NetTest`：真实 `NetIo/NetHost/NetGuest` + 回环 TCP，17 组 84 断言（握手/编号、中继排除发起者、STATE latest-wins、SESSION 广播/迟到回放/定向、300 指令顺序、断开、满员拒绝 BYE、协议不匹配、心跳超时、编解码+帧格式、3 客机中继、重连竞态、端口占用、拒绝连接、LockedQueue 并发、畸形负载） |
+| steam p2p loopback | **24 passed / 0 failed**（约 25 s，需 Steam 客户端在运行） | `test/SteamNetTest`：真实 SteamNetworkingSockets P2P 回环（同一 Steam 账号）：HELLO/WELCOME 握手、槽位 id、`steam:<id>` 端点、TryTakeJoin、SESSION 定向快照、5 包 STATE、双向 CMD、135 KB 大快照、PING/PONG 保活、BYE 断开、重连新 id、8 秒超时踢出 |
 
 ## 二、交付物（本版本）
 
 | 项 | 值 |
 |---|---|
-| 已安装 DLL | `D:\steam\steamapps\common\BomberCrew\BepInEx\plugins\BomberCrewMultiplayer.dll`，**180224 字节** |
-| 构建 DLL SHA-256 | `819AA208565BC0C9968519C3E9B5C5A8D231F644411DAFB235A10A1EFB3CA84A` |
+| 已安装 DLL | `D:\steam\steamapps\common\BomberCrew\BepInEx\plugins\BomberCrewMultiplayer.dll`，**209920 字节** |
+| 构建 DLL SHA-256 | `C10866F9D8F0317F8D74DA0FEAD7B8C092526CE2B1E832AE2943A822698B3692` |
 | 已安装 DLL SHA-256 | 同构建（一致；双开测试的客机副本也一致） |
-| 发布包 | `dist/BomberCrew联机Mod_v1.3.23.zip`，**676647 字节**，SHA-256 `1850AC6427BA07BB3B2DE6208EE7397FEC4DBF222B9ECA52B1385F04C5991ABD` |
-| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.3.23 与快速验证清单 |
-| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.3.22.md`、`docs/release-notes/v1.3.23.md` 等 |
+| 发布包 | `dist/BomberCrew联机Mod_v1.4.0.zip`，**689941 字节**，SHA-256 `9EDA28ED0397E21EA5C6FFE02EA54DBC64643A81BFE535D7F233AEC7514A0B32` |
+| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.4.0、`By 123fa98` 与快速验证清单 |
+| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.4.0.md`、`docs/release-notes/v1.3.23.md` 等 |
 
 ## 三、实机验证（v1.3.20：2026-12-19 本机双开，127.0.0.1:27015）
 
@@ -63,7 +64,35 @@
 - **画面**：客机窗口截图确认任务中飞行（兰开斯特、组员列表 Barton/Bensley/Mackenzie/Gordon、速度控制可见）。
 - **结论**：「开始任务后客机卡死/未响应」已修复并双开实测通过。
 
-## 四、v1.3.23 变更（本次）
+## 四、v1.4.0 变更（本次）
+
+- **F8 面板全新界面**（`CoopPlugin.PrepareStyles` / `OnGUI` / `DrawWindow` 重写）：深色圆角 9-slice 卡片
+  （运行时 `MakeRoundedTex` 生成贴图，无外部素材）+ 琥珀色主按钮 + 折叠式「详细计数」（`_showDiag` 默认 false）
+  + 右上角 `×` 关闭 + 底部 toast；版本号下方署名 **`By 123fa98`**。
+  计数行文字与原来逐字一致（docs 门禁的 24 个 F8 标签全部仍在源码中）。
+- **Steam 邀请**（新增）：
+  - `Steam/SteamLobby.cs`：Steam 就绪检测（`SteamAPI.IsSteamRunning()` + `SteamUser.GetSteamID()`，全 try/catch）、
+    好友房间 `CreateLobby(FriendsOnly, 4)` → lobby data（`coop_ver/coop_host/coop_ips/coop_port`）、
+    `ActivateGameOverlayInviteDialog` 邀请窗口、`GameLobbyJoinRequested` / `+connect_lobby <id>` 自动加入、
+    `LobbyEntered` 校验版本 → `CoopGuest.ConnectSteam(hostSteamId)`。
+  - `Steam/SteamHost.cs` / `SteamGuest.cs`：SteamNetworkingSockets P2P 传输（`CreateListenSocketP2P` +
+    连接状态回调 `AcceptConnection`；`ConnectP2P` → `Connected` → HELLO/WELCOME）。帧格式与 TCP 完全一致
+    （NetIo 帧）；Steam 客机 id = 1000..1002（显示 `#S1..#S3`）。
+  - `Net/CoopHost.cs` / `CoopGuest.cs`：TCP + Steam 两种传输的门面，广播同时走两边；Steam 10 秒没连上
+    自动回退 lobby data 的 IP:port 走 TCP（`TickSteamFallback`）。
+  - 非 Steam 启动：Steam 未就绪 → Steam 调用全部跳过，F8 显示「Steam 未就绪」；IP/局域网联机照常。
+- **验证**：
+  - `test/SteamNetTest`（同一 Steam 账号 + 本机回环，真实 SteamNetworkingSockets）：**24 断言全过** ——
+    HELLO/WELCOME、槽位 id 1、`steam:<id>` 端点、TryTakeJoin、SESSION 定向、5 包 STATE、双向 CMD、
+    135 KB 大快照、PING/PONG 保活、BYE 断开、重连新 id、8 秒超时踢出。
+  - 实机（从 Steam 启动）：`Steam ready: user kingfa98 (76561199497053243)` →
+    `Steam host started (SteamNetworkingSockets P2P, listen socket 131073, max 4 players).` →
+    `Steam lobby created: 109775243775300661 (friends-only, max 4) ips=26.173.17.98,… port=27015` →
+    `Steam invite dialog opened (lobby …)`（Steam 覆盖层邀请窗口正常弹出）。
+  - 新 F8 面板实机截图：未联机 / 房主（含折叠计数）；`_dualtest/ui_after2.png`、`_dualtest/ui_host.png`。
+  - 说明：双 Steam 账号互连本机无法自动化；传输层已用回环测试覆盖。
+
+## 五、v1.3.23 变更
 
 - **构建可复现**：SDK 默认把当前 git commit 嵌进 `AssemblyInformationalVersion`
   （`1.3.22+a533b80…`），包在提交前构建 → 内嵌的是**上一个** commit，提交后重建哈希必变，
@@ -78,14 +107,14 @@
   `_outbox.Enqueue(OutMsg{OnlyId=client.Id})`，由发送线程按 FIFO 发出；接受线程立即继续。
 - 无协议变更、无同步行为变更。
 
-## 五、v1.3.22 变更
+## 六、v1.3.22 变更
 
 - **v1.3.22（本次）**：`Sync/StateSync.cs` 敌机位置同步 10Hz→5Hz（每 2 包发一次，非敌机包写 `count=0`
   客机跳过并保留上一次敌机位置/host-fighter 集合；飞机/操控/组员仍 10Hz）+ 热路径缓冲复用
   （`_byKeyScratch`/`_usedScratch`/`_crewScratch` 静态复用）。修「客机越打越卡、敌机一多就卡 + 掉帧 + 飞机抖动」。
 - 无协议语义变更，仅发送节奏/内存优化。
 
-## 六、v1.3.21 变更
+## 七、v1.3.21 变更
 
 - **v1.3.21（本次）**：`Net/NetHost.cs` 大帧分块发送（16KB 一块，逐块 `Write`，对协议透明）
   + 发送超时 `SendTimeout` 1000ms → 5000ms。修「跨网联机（Radmin/VPN 隧道）第二个人连不进来」：
@@ -93,7 +122,7 @@
   （实机：`Guest #N connected → Sent session snapshot → Guest #N disconnected` 反复 8 次）。
 - 无协议变更，仅发送侧更健壮；与 v1.3.20 的「任务内 OP_CANCEL 洪泛卡死」是两个独立问题。
 
-## 七、v1.3.20 / v1.3.19 变更
+## 八、v1.3.20 / v1.3.19 变更
 
 - **v1.3.20（本次）**：`AbilitySync.CaptureCancel` 只在计时器真的「激活→结束」时广播 OP_CANCEL
   （`_activeCache` 去重）；`ApplyCancel` 对已不激活计时器直接返回不调 `FinishEarly`；
@@ -103,7 +132,7 @@
   更新/会话/状态各步 `MarkStep`、客机 `Session taken: phase=… len=…`、
   DBG 行加 `abStartOut/abCancelOut/abStartIn/abCancelIn/abStateIn/abFail`。
 
-## 八、仍未实测 / 需继续实机确认
+## 九、仍未实测 / 需继续实机确认
 
 - 本机双开已确认：连接、会话跟随（menu→airbase→mission）、任务内状态同步、点击同步、暂停 view-only、
   技能计时器同步（开始/取消/对账）均正常；**其余逐项仍需按 [`docs/SMOKE-TEST.md`](SMOKE-TEST.md) 走**：
@@ -113,7 +142,7 @@
 - 出问题时在 F8 面板点 **「导出诊断」**，把**两端各一份 `BepInEx/CoopDiag.txt`** + 第几步 + 复现步骤发我；
   看门狗行 `WATCHDOG: … at step [...]` 会直接给出卡在哪一步。
 
-## 九、此前复核记录（无改动）
+## 十、此前复核记录（无改动）
 
 - `StateSync` 的 `ApplyControlState` / `ApplyFlightState` / `ApplyCrew`；`InteractionSync` 捕获/重放/重试；
   `NetHost` 后台发送线程/超时；`UnitSync.PollBombs/ApplyBombs`；`SessionHooks` 流程拦截与结算后重载；

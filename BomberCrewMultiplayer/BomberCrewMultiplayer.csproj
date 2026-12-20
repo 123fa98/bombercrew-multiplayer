@@ -10,7 +10,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>none</DebugType>
-    <Version>1.3.23</Version>
+    <Version>1.4.0</Version>
     <!--
       v1.3.23: reproducible builds.
       The SDK appends "+<current git commit>" to AssemblyInformationalVersion by
@@ -37,6 +37,11 @@
     <Compile Include="Net\NetIo.cs" />
     <Compile Include="Net\NetHost.cs" />
     <Compile Include="Net\NetGuest.cs" />
+    <Compile Include="Net\CoopHost.cs" />
+    <Compile Include="Net\CoopGuest.cs" />
+    <Compile Include="Steam\SteamHost.cs" />
+    <Compile Include="Steam\SteamGuest.cs" />
+    <Compile Include="Steam\SteamLobby.cs" />
     <Compile Include="Sync\ItemPath.cs" />
     <Compile Include="Sync\CommandSync.cs" />
     <Compile Include="Sync\ActionSync.cs" />

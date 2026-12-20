@@ -1,4 +1,6 @@
-# Bomber Crew 联机 Mod（当前版本 v1.3.23 · 最多 4 人 · 独立视角 · 各操作同步）
+# Bomber Crew 联机 Mod（当前版本 v1.4.0 · 最多 4 人 · 独立视角 · 各操作同步 · Steam 邀请）
+
+> By 123fa98
 
 给单机的《Bomber Crew》加真正的联机：**最多 4 人各跑一个游戏窗口，各有自己的视角、自己的鼠标、
 自己的选中组员，共用同一架飞机同时操作。** 不是"共用一块画面"，也不是"轮流点"。
@@ -9,10 +11,10 @@
 > 同步模型/权威口径见 [`docs/SYNC-MODEL.md`](docs/SYNC-MODEL.md)，
 > 动作与通道的完整对照表见 [`docs/SYNC-COVERAGE.md`](docs/SYNC-COVERAGE.md)。
 >
-> **所有联机电脑必须用同一版本的插件**（当前 **1.3.23**，网络协议 v2，与 1.0.0 ~ 1.3.22 兼容；
+> **所有联机电脑必须用同一版本的插件**（当前 **1.4.0**，网络协议 v2，与 1.0.0 ~ 1.3.23 兼容；
 > 与 v0.9.1 及更早版本不能混连，握手会提示"协议版本不一致"）。
 >
-> **全部历史版本（v0.2 ~ v1.3.23，共 61 个安装包）已发布到
+> **全部历史版本（v0.2 ~ v1.4.0，共 62 个安装包）已发布到
 > [GitHub Releases](https://github.com/123fa98/bombercrew-multiplayer/releases)**：
 > 每个版本一个 tag + 一个 `BomberCrewCoop_v<版本>.zip` 附件，Release 正文即该版本的发布说明。
 
@@ -20,23 +22,28 @@
 
 ## 安装（每台电脑都要做）
 
-1. 完全退出游戏；把 `dist/BomberCrew联机Mod_v1.3.23/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
+1. 完全退出游戏；把 `dist/BomberCrew联机Mod_v1.4.0/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
    解压到游戏根目录（与 `BomberCrew.exe` 同级），`BepInEx/plugins` 里**只留**
    `BomberCrewMultiplayer.dll`（同名旧名 `BomberCrewDualMouse.dll` 会被编译安装自动清理）。
 2. 启动游戏，`BepInEx/LogOutput.log` 应出现 `Harmony patched NN game methods.`、
    `Hull damage hooks installed on 9 bomber part types.`，且没有 `Patch check: … has NO patch`。
-3. 详细说明见 `dist/BomberCrew联机Mod_v1.3.23/使用说明.txt`。
+3. 详细说明见 `dist/BomberCrew联机Mod_v1.4.0/使用说明.txt`。
 
 ## 快速开始
 
 1. 所有人进游戏，按 **F8** 打开联机面板。
-2. 一台点【创建房间】当房主（面板显示 IP）；其余最多 3 人填 IP 点【连接】。
+2. 一台点【创建房间（我当房主）】当房主（面板显示 IP）；其余最多 3 人填 IP 点【连接】。
+   **或者用 Steam 邀请**（需从 Steam 启动游戏）：房主点【邀请 Steam 好友】→ 好友在 Steam 里接受邀请 →
+   游戏自动启动/自动加入，走 Steam P2P 直连（不需要 VPN / 端口映射）。两种方式**可以混用**：
+   同一个房间既能接 IP 客机也能接 Steam 客机；Steam P2P 10 秒没连上会自动回退到房主 IP（TCP）。
 3. 房主选存档 → 所有人进同一个机库 → **只有房主能开始任务**。
 4. 进任务后：各自看自己的视角、点自己的鼠标/组员；所有操作会同步到其他所有人。
 5. 房主 F8【强制同步】：一键把权威状态打包推给所有客机（兜底）。任务中推全量任务状态；机库会让客机按房主存档重载机库；主菜单会让客机跟随回主菜单。
 6. ESC = 本地查看界面（不暂停仿真）；再按 ESC 关闭，不影响别人。客机退出用 F8【断开连接】。
+7. F8 面板：默认只显示连接/成员信息，**点「▸ 展开详细计数」**才展开全部计数行；
+   「导出诊断」始终在折叠行右侧。右上角 `×` 或再按 F8 关闭面板。
 
-## 现在同步了什么（v1.3.23）
+## 现在同步了什么（v1.4.0）
 
 | 类别 | 说明 |
 |---|---|
@@ -57,6 +64,7 @@
 
 | 版本 | 重点 |
 |---|---|
+| **v1.4.0** | **F8 面板全新界面 + Steam 邀请**：深色圆角主题 / 琥珀主按钮 / 折叠式详细计数；房主「邀请 Steam 好友」→ 好友接受邀请自动加入（SteamNetworkingSockets P2P 直连，NAT 穿透 + 中继；10 秒没连上自动回退房主 IP 的 TCP）；**与 IP/局域网联机共存**（同一房间可同时接 TCP 客机与 Steam 客机；非 Steam 启动时自动禁用 Steam 功能）。新增 `Steam/SteamLobby.cs`、`SteamHost.cs`、`SteamGuest.cs`、`Net/CoopHost.cs`、`CoopGuest.cs`；新增真实 Steam P2P 回环测试 `test/SteamNetTest`（24 断言全过） |
 | **v1.3.23** | **工程/诊断修复**：① 构建可复现（不再把 git commit 嵌进 DLL 版本串 → 提交后重建字节一致，`verify-all` 的交付物一致性门禁不再漂）；② F8 导出诊断的日志尾改为 `FileShare.ReadWrite` 读取，修复 `Sharing violation`（以前导出的 CoopDiag 日志尾永远是空的）；③ `NetHost` 接受连接线程不再直接写会话快照（改走发送队列），慢链路入房不拖慢其他人连接 |
 | **v1.3.22** | **优化联机卡顿**：敌机位置同步 10Hz→5Hz（飞机/操控/组员仍 10Hz，敌机带宽与客机处理量减半）；热路径缓冲复用（消除每包 `new` 字典/数组/List 的 GC 顿卡）。针对「客机越打越卡、敌机一多就卡 + 掉帧」 |
 | **v1.3.21** | **修「跨网联机第二个人连不进来」**：主机给新客机发 ~135KB 会话快照时一次 `Write` 整帧 + `SendTimeout=1000ms`，链路一慢就超时把客机踢掉（实机：Radmin VPN 下第二个客机「连上→发快照→断开」反复 8 次）。现在大帧分块 16KB 逐块发送 + 发送超时 1s→5s |
@@ -190,13 +198,13 @@ python tools/verify-all.py                            # 一键跑全部门禁（
 python tools/pack.py
 ```
 
-当前结果（v1.3.23）：构建 0 错误 / 0 警告；ActionAudit **182 verified / 0 failures**；
+当前结果（v1.4.0）：构建 0 错误 / 0 警告；ActionAudit **182 verified / 0 failures**；
 VerifyPatches **ALL PATCH TARGETS VERIFIED**；`check-patch-coverage.py` **ALL PATCH CLASSES COVERED（85/85）**；
 `check-kinds.py` **KIND SPACE CLEAN（53 常量无冲突/无未路由）**；`check-following.py` **FOLLOW GUARD CLEAN**；`check-fields.py` **FIELD COVERAGE CLEAN**；`check-patch-safety.py` **PATCH SAFETY CLEAN**；`CheckPatchParams` **85 verified / 0 bad**；`check-docs.py` **DOCS CONSISTENT**；`check-artifacts.py` **ARTIFACTS CONSISTENT**；传输层自动化测试 `test/NetTest` **84 passed / 0 failed**。
 
 ## 发布到 GitHub Releases
 
-- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.3.23.md`
+- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.4.0.md`
 - **全部历史版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release_all.py`
   （枚举 `dist/BomberCrew联机Mod_v*.zip`，按版本号从旧到新建 tag + Release + 附件 `BomberCrewCoop_v<版本>.zip`；
   Release 正文取 `docs/release-notes/v<版本>.md`，末尾自动附安装包大小/SHA-256；**幂等**，已一致则跳过；

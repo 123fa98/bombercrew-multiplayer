@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SteamNetTest</AssemblyName>
+    <RootNamespace>SteamNetTest</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <!-- Real plugin Steam transport sources + the existing test stub for CoopPlugin.Log. -->
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\Stubs.cs" Link="Stubs.cs" />
+    <Compile Include="..\..\BomberCrewMultiplayer\Net\NetIo.cs" Link="NetIo.cs" />
+    <Compile Include="..\..\BomberCrewMultiplayer\Net\NetHost.cs" Link="NetHost.cs" />
+    <Compile Include="..\..\BomberCrewMultiplayer\Net\NetGuest.cs" Link="NetGuest.cs" />
+    <Compile Include="..\..\BomberCrewMultiplayer\Steam\SteamHost.cs" Link="SteamHost.cs" />
+    <Compile Include="..\..\BomberCrewMultiplayer\Steam\SteamGuest.cs" Link="SteamGuest.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>..\..\gamedlls\Assembly-CSharp-firstpass.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>..\..\gamedlls\UnityEngine.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Native Steam runtime + app id: taken from the local Bomber Crew install. -->
+  <ItemGroup>
+    <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="D:\steam\steamapps\common\BomberCrew\BomberCrew_Data\Plugins\steam_api64.dll" Link="steam_api64.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="D:\steam\steamapps\common\BomberCrew\BomberCrew_Data\Plugins\CSteamworks.dll" Link="CSteamworks.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

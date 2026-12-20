@@ -1,4 +1,4 @@
-# 自上次实机测试（v1.0.7）以来改了什么（v1.0.8 → v1.3.23）
+# 自上次实机测试（v1.0.7）以来改了什么（v1.0.8 → v1.4.0）
 
 > 依据：`BepInEx/LogOutput.log` 最后一次写入是 **2026-12-19 01:07:48**，日志里加载的是 **v1.0.7**
 > （那次会话验证了：加载/补丁/9 部位钩子/技能钩子、握手连接、`Session received: phase=1`、
@@ -6,6 +6,20 @@
 > **2026-12-19 10:20 起首次双开实机验证（本机两个 v1.3.20 实例，127.0.0.1）**：
 > 连接、会话跟随（主菜单→机库→任务 C02_M03）、任务内状态/点击/技能同步、暂停 view-only 已实测通过。
 > 其余逐项仍需按 `docs/SMOKE-TEST.md` 继续实测。
+
+---
+
+## v1.4.0（本次）：F8 面板全新界面 + Steam 邀请联机（与局域网/IP 联机共存）
+
+- **F8 面板新界面**：深色圆角卡片 + 琥珀主按钮 + 折叠式「详细计数」（默认收起，点开看全部计数行）；
+  `×` 关闭；底部状态 toast。计数行文字与原来完全一致（导出诊断不变）。
+- **Steam 邀请**：房主「邀请 Steam 好友」→ Steam 覆盖层邀请 → 好友接受后自动加入
+  （`GameLobbyJoinRequested` 回调，或 Steam 用 `+connect_lobby <id>` 启动游戏）。
+  传输走 **SteamNetworkingSockets P2P**（`CreateListenSocketP2P` / `ConnectP2P`，NAT 穿透 + 中继）；
+  10 秒没连上自动回退房主 IP 的 TCP。**同一个房间同时接 TCP 客机 + Steam 客机**：
+  新增 `CoopHost`/`CoopGuest` 门面合并两种传输（Steam 客机 id 从 1000 起，TCP 1..N）。
+- 非 Steam 启动（Steam API 未初始化）时 Steam 功能自动禁用，不影响 IP/局域网联机。
+- 新增真实 Steam P2P 回环测试 `test/SteamNetTest`（同账号自连，24 断言全过）。
 
 ---
 

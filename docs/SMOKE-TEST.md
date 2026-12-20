@@ -1,13 +1,13 @@
-# 快速验证清单（v1.3.23 · 两机/多机实测按这个顺序走一遍）
+# 快速验证清单（v1.4.0 · 两机/多机实测按这个顺序走一遍）
 
 > 目的：用最短时间确认「联机功能完全正常可用，任何操作都同步」。
 > 每步给出**怎么操作 / 应该看到什么 / 失败时先看哪**。完整逐项对照见 `docs/REGRESSION-PLAN.md`，
 > 同步模型/权威口径见 `docs/SYNC-MODEL.md`，逐版本说明见 `docs/release-notes/`。
 >
-> 前置：**两端版本完全一致（v1.3.23）**；游戏目录 `BepInEx\plugins\BomberCrewMultiplayer.dll` 与本发布包一致。
-> 出问题时请提供：**两端各一份 `BepInEx\CoopDiag.txt`**（游戏内按 F8 → 点「导出诊断（写入 BepInEx/CoopDiag.txt）」即可，内含版本/角色/会话键/全部 F8 计数 + 日志尾 120 行）+ 第几步 + 复现步骤（谁在哪一步做了什么）。
+> 前置：**两端版本完全一致（v1.4.0）**；游戏目录 `BepInEx\plugins\BomberCrewMultiplayer.dll` 与本发布包一致。
+> 出问题时请提供：**两端各一份 `BepInEx\CoopDiag.txt`**（游戏内按 F8 → 点「导出诊断」即可，内含版本/角色/会话键/全部 F8 计数 + 日志尾 120 行）+ 第几步 + 复现步骤（谁在哪一步做了什么）。
 > 也可附两端 F8 截图。
-> F8 面板 = 游戏内按 F8：上半区连接/会话，下半区各项计数（见文末对照）。
+> F8 面板 = 游戏内按 F8（v1.4.0 新界面）：上半区是连接/成员/按钮，计数默认折叠 —— 点 **「▸ 展开详细计数」** 展开（见文末对照）；右上角 `×` 或再按 F8 关闭。
 
 ---
 
@@ -15,12 +15,28 @@
 
 | 步骤 | 应该看到 |
 |---|---|
-| 两端都启动游戏，进主菜单 | 日志：`Bomber Crew Co-op (Independent Views) v1.3.23 loaded. Protocol v2, up to 4 players …`；无 `Patch check: … has NO patch` 告警 |
+| 两端都启动游戏，进主菜单 | 日志：`Bomber Crew Co-op (Independent Views) v1.4.0 loaded. Protocol v2, up to 4 players …`；无 `Patch check: … has NO patch` 告警 |
 | 房主按 F8 → 点【创建房间（我当房主）】（端口默认 27015） | 日志：`Hosting on 0.0.0.0:27015 (max 4 players)`；F8 状态行显示「● 房主 · N/4」 |
 | 客机按 F8 → 填房主 IP:端口 → 连接 | 连上后客机日志：`Connected to host …`；房主 F8：客机数 1，`指令 收到` 随客机动作增长 |
-| 客机 F8 看版本行 | `v1.3.23 loaded. Protocol v2`（版本不一致会在握手明确拒绝并提示） |
+| 客机 F8 看版本行 | `v1.4.0 loaded. Protocol v2`（版本不一致会在握手明确拒绝并提示） |
 
 **失败看**：日志 `Connection refused` / `Protocol mismatch` / 防火墙端口；满员（第 4 个客机）应看到明确拒绝提示（`Room full`）。
+
+## 0b. Steam 邀请（v1.4.0 新增；需从 Steam 启动游戏）
+
+| 步骤 | 应该看到 |
+|---|---|
+| 两端都从 Steam 库启动游戏（不要直接双击 exe） | 日志：`Steam ready: user <昵称> (<SteamID>)`、`Steam lobby callbacks registered.`；F8 面板不再显示「Steam 未就绪」 |
+| 房主按 F8 → 点【创建房间（我当房主）】 | 日志：`Hosting on 0.0.0.0:27015` + `Steam host started (SteamNetworkingSockets P2P, …)` + `Steam lobby created: <id> (friends-only, max 4) ips=… port=27015` |
+| 房主点【邀请 Steam 好友】 | 日志：`Steam invite dialog opened (lobby …)`；Steam 覆盖层弹出好友列表，选好友发送邀请 |
+| 好友在 Steam 里接受邀请（游戏已开着 / 没开都行） | 好友端日志：`Steam invite accepted: GameLobbyJoinRequested lobby=…`（或 `Steam invite: +connect_lobby … on command line`）→ `Steam lobby entered: …` → `Steam connect: ConnectP2P to SteamID …` → `Steam P2P connection established` → `Connected to host via Steam P2P (SteamID …, slot #1, host …)`；随后 `Session received: phase=…` 跟进机库/任务 |
+| 房主 F8 看成员 | 出现 `#S1  昵称  ·  Steam`；`Steam 房间已创建（好友可见）· 已加入 N 人` |
+| 与 IP 联机共存 | 同一房间再让一个人用 IP 填房主地址点【连接】→ 成员里同时有 `#1`（TCP）和 `#S1`（Steam）；两边都能正常同步 |
+| Steam P2P 不通时的回退 | 好友端日志：`Steam connect timed out (no WELCOME from …)` → `Steam P2P did not connect — falling back to TCP <ip>:27015` → `Connected to host <ip>:27015`（同一局域网/Radmin 时仍能进） |
+| 非 Steam 启动（直接跑 exe） | 日志无 `Steam ready`；F8 显示「Steam 未就绪：从 Steam 启动游戏后即可用 Steam 邀请」；IP/局域网联机照常可用 |
+
+**失败看**：`Steam lobby: creating …` 之后没有 `Steam lobby created`（看 `Steam CreateLobby failed: …`）；`Steam connect timed out` 且没有回退（看 `Steam P2P connection closed: …` / `Steam send returned …`）；`Steam 邀请的房主版本是 vX，你是 vY`（两端版本不一致）。
+说明：Steam 邀请的「两个 Steam 账号互连」本机无法自动化；传输层已用回环测试 `test/SteamNetTest` 覆盖（24 断言）。
 
 ## 1. 房主选存档 → 客机跟随进机库（原始投诉线，重点）
 

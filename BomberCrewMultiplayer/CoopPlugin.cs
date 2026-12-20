@@ -6,6 +6,7 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using BomberCrewCommon;
 using Coop.Net;
+using Coop.Steam;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -23,7 +24,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.3.23";
+        public const string PluginVersion = "1.4.0";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -91,17 +92,25 @@ namespace Coop
         private ConfigEntry<int> _syncHz;
         private ConfigEntry<string> _lastIp;
 
-        private NetHost _host;
-        private NetGuest _guest;
+        private CoopHost _host;
+        private CoopGuest _guest;
+
+        // v1.4.0: Steam invite fallback. If the Steam P2P handshake does not come
+        // up within ~10 s, try TCP on the host IPs advertised in the lobby data.
+        private string[] _steamFallbackIps;
+        private int _steamFallbackPort;
+        private float _steamFallbackUntil;
+        private bool _steamFallbackTried;
+        private float _lastSteamErrorLog;
 
         private float _stateTimer;
         private bool _menuOpen = true;
         private string _ipText = "";
         private string _status = "";
         private float _statusUntil;
-        private GUIStyle _label, _button, _box, _textField, _title, _ok, _warn, _dim;
         private bool _stylesReady;
-        private Rect _windowRect = new Rect(20f, 20f, 420f, 540f);
+        private bool _showDiag;
+        private Rect _windowRect = new Rect(20f, 20f, 450f, 520f);
 
         // session state polling (host): detect scene/mode/slot changes and broadcast
         private string _lastSessionScene = "";
@@ -157,6 +166,12 @@ namespace Coop
         public int PlayerCount
         {
             get { return IsHost ? 1 + _host.ClientCount : (IsGuest ? 2 : 1); }
+        }
+
+        /// <summary>v1.4.0: TCP port we host on (also published in the Steam lobby data).</summary>
+        public int Port
+        {
+            get { return _port != null ? _port.Value : NetHost.DefaultPort; }
         }
 
         public void SendCommand(byte[] payload)
@@ -295,8 +310,8 @@ namespace Coop
                 Log.LogWarning("Patch verification failed: " + e.Message);
             }
 
-            _host = new NetHost();
-            _guest = new NetGuest();
+            _host = new CoopHost();
+            _guest = new CoopGuest();
 
             _debugDump = Environment.GetEnvironmentVariable("BCDM_DUMP") == "1";
             _debugLog = Environment.GetEnvironmentVariable("BCDM_DEBUG") == "1";
@@ -370,6 +385,11 @@ namespace Coop
                 _hbTick = Environment.TickCount;      // v1.3.19 watchdog heartbeat
                 MarkStep("update:start");
                 if (Input.GetKeyDown(KeyCode.F8)) _menuOpen = !_menuOpen;
+
+                // v1.4.0: Steam lobby / invite / Steam P2P transport (coexists with TCP).
+                MarkStep("update:steam");
+                SteamTick();
+                MarkStep("update:steamDone");
 
                 // Replay any queued actions once the bomber exists (both sides).
                 ActionSync.ReplayPending();
@@ -545,6 +565,8 @@ namespace Coop
                         try { SessionSync.ResetApplied(); } catch { }
                         try { ActionSync.ClearPendingActions(); } catch { }
                         try { InteractionSync.Reset(); } catch { }
+                        try { SteamLobby.LeaveJoinedLobby(); } catch { }
+                        _steamFallbackIps = null;
                     }
                     _wasGuestConnected = guestNow;
                 }
@@ -645,6 +667,13 @@ namespace Coop
         {
             _pendingJoinSnapshots.Clear();
             _host.Start(_port.Value);
+            // v1.4.0: if Steam is up, also bring up the Steam P2P host + friends-only
+            // lobby so the room accepts BOTH TCP (LAN/IP) and Steam-invited guests.
+            if (SteamLobby.SteamReady)
+            {
+                try { if (!_host.Steam.Running) _host.Steam.Start(); } catch (Exception e) { Log.LogWarning("Steam host start failed: " + e.Message); }
+                try { SteamLobby.EnsureHostLobby(); } catch { }
+            }
             SetStatus("房间已创建，最多 " + (NetHost.MaxClients + 1) + " 人（房主 + "
                 + NetHost.MaxClients + " 位加入者）", 4f);
         }
@@ -653,7 +682,139 @@ namespace Coop
         {
             _pendingJoinSnapshots.Clear();
             if (_host != null) _host.Stop();
+            try { SteamLobby.LeaveHostLobby(); } catch { }
             SetStatus("房间已关闭", 2f);
+        }
+
+        // ------------------------------------------------------------------
+        // v1.4.0: Steam invite / Steam P2P
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Runs every frame from Update: Steam readiness, lobby callbacks, the Steam
+        /// P2P pumps, accepted-invite handling and the TCP fallback.
+        /// Everything inside is guarded: when Steam is unavailable (game launched
+        /// outside Steam) this is just a cheap no-op and TCP/LAN play is untouched.
+        /// </summary>
+        private void SteamTick()
+        {
+            try
+            {
+                SteamLobby.Tick();
+                if (_host != null) _host.Pump();
+                if (_guest != null) _guest.Pump();
+
+                // Host: Steam became ready after we started hosting (or the Steam
+                // host/lobby was not created yet) -> bring it up now.
+                if (IsHost && SteamLobby.SteamReady && !_host.Steam.Running)
+                {
+                    try { _host.Steam.Start(); } catch (Exception e) { Log.LogWarning("Steam host start failed: " + e.Message); }
+                }
+                if (IsHost && SteamLobby.SteamReady && _host.Steam.Running)
+                {
+                    if (SteamLobby.HostLobbyId == 0 && !SteamLobby.Creating) SteamLobby.EnsureHostLobby();
+                }
+
+                // Guest: an accepted Steam invite (overlay callback, or "+connect_lobby").
+                if (SteamLobby.JoinRequestPending)
+                {
+                    SteamLobby.JoinRequestPending = false;
+                    ulong lobbyId = SteamLobby.JoinRequestLobbyId;
+                    if (IsHost)
+                        SetStatus("你正在当房主，不能同时接受 Steam 邀请", 3f);
+                    else if (_guest.Connected || _guest.Connecting)
+                        SetStatus("已经连上（或正在连接）房主，忽略 Steam 邀请", 3f);
+                    else
+                    {
+                        SteamLobby.JoinLobby(lobbyId);
+                        SetStatus("正在接受 Steam 邀请…", 3f);
+                    }
+                }
+
+                if (SteamLobby.LobbyEntered)
+                {
+                    SteamLobby.LobbyEntered = false;
+                    HandleSteamLobbyEntered();
+                }
+
+                TickSteamFallback();
+            }
+            catch (Exception e)
+            {
+                if (Time.realtimeSinceStartup - _lastSteamErrorLog > 10f)
+                {
+                    _lastSteamErrorLog = Time.realtimeSinceStartup;
+                    Log.LogWarning("Steam tick failed: " + e.Message);
+                }
+            }
+        }
+
+        private void HandleSteamLobbyEntered()
+        {
+            string ver = SteamLobby.EnteredVersion ?? "";
+            if (!string.IsNullOrEmpty(ver) && ver != PluginVersion)
+            {
+                Log.LogWarning("Steam invite: version mismatch (host " + ver + ", me " + PluginVersion + ")");
+                SetStatus("Steam 邀请的房主版本是 v" + ver + "，你是 v" + PluginVersion + "，请双方用同一版本", 5f);
+                SteamLobby.LeaveJoinedLobby();
+                return;
+            }
+            ulong hostId;
+            ulong.TryParse(SteamLobby.EnteredHostSteamId ?? "", out hostId);
+            if (hostId == 0)
+            {
+                SetStatus("Steam 邀请信息无效（没有房主 SteamID）", 4f);
+                SteamLobby.LeaveJoinedLobby();
+                return;
+            }
+
+            // Fallback data: the host's advertised IPs + port, used only if the
+            // Steam P2P handshake does not come up within ~10 s.
+            string[] ips = (SteamLobby.EnteredIps ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            _steamFallbackIps = ips.Length > 0 ? ips : null;
+            _steamFallbackPort = SteamLobby.EnteredPort > 0 ? SteamLobby.EnteredPort : _port.Value;
+            _steamFallbackUntil = Time.realtimeSinceStartup + 10f;
+            _steamFallbackTried = false;
+
+            _guest.ConnectSteam(hostId);
+            SetStatus("已接受 Steam 邀请，正在通过 Steam 连接房主…", 3f);
+        }
+
+        private void TickSteamFallback()
+        {
+            if (_steamFallbackIps == null) return;
+            if (_guest.Connected)
+            {
+                _steamFallbackIps = null;
+                return;
+            }
+            if (_guest.Connecting) return;       // Steam P2P still trying (or TCP fallback in flight)
+            if (!_steamFallbackTried && _steamFallbackIps.Length > 0 && Time.realtimeSinceStartup < _steamFallbackUntil)
+            {
+                _steamFallbackTried = true;
+                for (int i = 0; i < _steamFallbackIps.Length; i++)
+                {
+                    string ip = _steamFallbackIps[i].Trim();
+                    if (ip.Length == 0) continue;
+                    Log.LogInfo("Steam P2P did not connect — falling back to TCP " + ip + ":" + _steamFallbackPort);
+                    _guest.Connect(ip, _steamFallbackPort);
+                    SetStatus("Steam 直连失败，改用局域网/IP 连接 " + ip + " …", 3f);
+                    break;
+                }
+                _steamFallbackIps = null;
+                return;
+            }
+            _steamFallbackIps = null;
+            SetStatus("Steam 邀请连接失败: " + _guest.LastError, 5f);
+        }
+
+        /// <summary>Disconnect the guest (either transport) and clean up the Steam lobby.</summary>
+        private void DisconnectGuest()
+        {
+            _guest.Disconnect();
+            ActionSync.ClearPendingActions();
+            _steamFallbackIps = null;
+            try { SteamLobby.LeaveJoinedLobby(); } catch { }
         }
 
         private void SetStatus(string msg, float seconds)
@@ -666,6 +827,75 @@ namespace Coop
         // UI
         // ------------------------------------------------------------------
 
+        // ==================================================================
+        // v1.4.0: F8 panel — dark rounded theme (amber accent, cards, buttons)
+        // ==================================================================
+
+        private static Color HexColor(int rgb, float a)
+        {
+            return new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, a);
+        }
+
+        /// <summary>Rounded-rectangle texture for 9-slice GUIStyles (anti-aliased edge).</summary>
+        private static Texture2D MakeRoundedTex(int size, float radius, Color fill, Color border, float borderWidth)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.ARGB32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            var px = new Color[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Max(0f, Mathf.Abs(x + 0.5f - half) - (half - radius));
+                    float dy = Mathf.Max(0f, Mathf.Abs(y + 0.5f - half) - (half - radius));
+                    float d = radius - Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(d + 0.5f);
+                    Color c = (borderWidth > 0f && d < borderWidth) ? border : fill;
+                    c.a *= a;
+                    px[y * size + x] = c;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Texture2D MakeSolidTex(Color c)
+        {
+            var tex = new Texture2D(1, 1, TextureFormat.ARGB32, false);
+            tex.SetPixel(0, 0, c);
+            tex.Apply();
+            return tex;
+        }
+
+        private static GUIStyle MakeButtonStyle(Font f, Texture2D normal, Texture2D hover, Texture2D active,
+            Color text, int fontSize, bool bold)
+        {
+            var s = new GUIStyle(GUI.skin.button);
+            s.font = f;
+            s.fontSize = fontSize;
+            s.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            s.alignment = TextAnchor.MiddleCenter;
+            s.border = new RectOffset(12, 12, 12, 12);
+            s.padding = new RectOffset(10, 10, 4, 4);
+            s.margin = new RectOffset(0, 0, 0, 0);
+            s.normal.background = normal; s.normal.textColor = text;
+            s.hover.background = hover; s.hover.textColor = text;
+            s.active.background = active; s.active.textColor = text;
+            s.focused.background = normal; s.focused.textColor = text;
+            s.onNormal.background = active; s.onNormal.textColor = text;
+            s.onHover.background = hover; s.onHover.textColor = text;
+            s.onActive.background = active; s.onActive.textColor = text;
+            s.wordWrap = false;
+            return s;
+        }
+
+        private Texture2D _texWin, _texCard, _texDiv, _texToast;
+        private GUIStyle _sWindow, _sLabel, _sTitle, _sH2, _sSub, _sBy, _sSmall, _sDim, _sOk, _sWarn, _sErr;
+        private GUIStyle _sBtn, _sBtnPrimary, _sBtnDanger, _sBtnGhost, _sField, _sCard, _sToast, _sDivider;
+
         private void PrepareStyles()
         {
             if (_stylesReady) return;
@@ -674,36 +904,116 @@ namespace Coop
             Font f = null;
             try { f = Font.CreateDynamicFontFromOSFont(new[] { "Microsoft YaHei", "SimHei", "Arial" }, 14); } catch { }
 
-            _label = new GUIStyle(GUI.skin.label);
-            _box = new GUIStyle(GUI.skin.box);
-            _button = new GUIStyle(GUI.skin.button);
-            _textField = new GUIStyle(GUI.skin.textField);
-            _title = new GUIStyle(GUI.skin.label);
-            _ok = new GUIStyle(GUI.skin.label);
-            _warn = new GUIStyle(GUI.skin.label);
-            _dim = new GUIStyle(GUI.skin.label);
+            Color cText = HexColor(0xe9edf4, 1f);
+            Color cDim = HexColor(0x93a0b4, 1f);
+            Color cOk = HexColor(0x6fe08a, 1f);
+            Color cWarn = HexColor(0xffd166, 1f);
+            Color cErr = HexColor(0xff8a8a, 1f);
+            Color cAccent = HexColor(0xe9a13a, 1f);
 
-            if (f != null)
-            {
-                _label.font = f; _box.font = f; _button.font = f; _textField.font = f;
-                _title.font = f; _ok.font = f; _warn.font = f; _dim.font = f;
-            }
+            // ---- textures (24x24, 9-slice border 12) --------------------------
+            _texWin = MakeRoundedTex(24, 10f, HexColor(0x10141c, 0.985f), HexColor(0x2f3b52, 1f), 1.3f);
+            _texCard = MakeRoundedTex(24, 10f, HexColor(0x171e2b, 0.95f), HexColor(0x27324a, 1f), 1.2f);
+            _texDiv = MakeSolidTex(HexColor(0x2a3446, 0.95f));
+            _texToast = MakeRoundedTex(24, 10f, HexColor(0x1c2434, 0.97f), HexColor(0x3d4d6a, 1f), 1.2f);
 
-            _label.fontSize = 14;
-            _button.fontSize = 14;
-            _textField.fontSize = 14;
-            _box.fontSize = 14;
-            _box.padding = new RectOffset(12, 12, 10, 10);
+            Texture2D btn = MakeRoundedTex(24, 8f, HexColor(0x243044, 1f), HexColor(0x364763, 1f), 1.2f);
+            Texture2D btnH = MakeRoundedTex(24, 8f, HexColor(0x2f3f59, 1f), HexColor(0x4b6389, 1f), 1.2f);
+            Texture2D btnA = MakeRoundedTex(24, 8f, HexColor(0x3a4d6d, 1f), HexColor(0x5a76a4, 1f), 1.2f);
+            Texture2D pri = MakeRoundedTex(24, 8f, cAccent, HexColor(0xc9832a, 1f), 1.2f);
+            Texture2D priH = MakeRoundedTex(24, 8f, HexColor(0xf5b04a, 1f), HexColor(0xd99a35, 1f), 1.2f);
+            Texture2D priA = MakeRoundedTex(24, 8f, HexColor(0xd18d2c, 1f), HexColor(0xb87a22, 1f), 1.2f);
+            Texture2D dng = MakeRoundedTex(24, 8f, HexColor(0x3b2328, 1f), HexColor(0x5a333c, 1f), 1.2f);
+            Texture2D dngH = MakeRoundedTex(24, 8f, HexColor(0x552d35, 1f), HexColor(0x7c404b, 1f), 1.2f);
+            Texture2D dngA = MakeRoundedTex(24, 8f, HexColor(0x6b3741, 1f), HexColor(0x8c4a56, 1f), 1.2f);
+            Texture2D fld = MakeRoundedTex(24, 8f, HexColor(0x0c1119, 1f), HexColor(0x2f3c52, 1f), 1.2f);
+            Texture2D ghost = MakeRoundedTex(24, 8f, new Color(0f, 0f, 0f, 0f), new Color(0f, 0f, 0f, 0f), 0f);
 
-            _title.fontSize = 15;
-            _title.fontStyle = FontStyle.Bold;
-            _ok.fontSize = 14;
-            _ok.normal.textColor = new Color(0.45f, 0.95f, 0.45f);
-            _warn.fontSize = 14;
-            _warn.normal.textColor = new Color(1f, 0.85f, 0.35f);
-            _dim.fontSize = 12;
-            _dim.normal.textColor = new Color(0.72f, 0.72f, 0.72f);
-            _dim.wordWrap = true;
+            // ---- text styles --------------------------------------------------
+            _sLabel = new GUIStyle(GUI.skin.label);
+            _sLabel.font = f; _sLabel.fontSize = 14; _sLabel.normal.textColor = cText;
+            _sLabel.wordWrap = false;
+            _sLabel.margin = new RectOffset(0, 0, 0, 0);
+            _sLabel.padding = new RectOffset(0, 0, 0, 0);
+
+            _sTitle = new GUIStyle(_sLabel);
+            _sTitle.fontSize = 18; _sTitle.fontStyle = FontStyle.Bold;
+
+            _sH2 = new GUIStyle(_sLabel);
+            _sH2.fontSize = 12; _sH2.fontStyle = FontStyle.Bold; _sH2.normal.textColor = cDim;
+
+            _sSub = new GUIStyle(_sLabel);
+            _sSub.fontSize = 12; _sSub.normal.textColor = cDim;
+
+            _sBy = new GUIStyle(_sLabel);
+            _sBy.fontSize = 12; _sBy.fontStyle = FontStyle.Bold; _sBy.normal.textColor = cAccent;
+
+            _sSmall = new GUIStyle(_sLabel);
+            _sSmall.fontSize = 11; _sSmall.normal.textColor = cDim;
+
+            _sDim = new GUIStyle(_sLabel);
+            _sDim.fontSize = 12; _sDim.normal.textColor = cDim; _sDim.wordWrap = true;
+
+            _sOk = new GUIStyle(_sLabel);
+            _sOk.fontSize = 15; _sOk.fontStyle = FontStyle.Bold; _sOk.normal.textColor = cOk;
+
+            _sWarn = new GUIStyle(_sLabel);
+            _sWarn.fontSize = 15; _sWarn.fontStyle = FontStyle.Bold; _sWarn.normal.textColor = cWarn;
+
+            _sErr = new GUIStyle(_sLabel);
+            _sErr.fontSize = 13; _sErr.normal.textColor = cErr;
+
+            _sCard = new GUIStyle(GUI.skin.box);
+            _sCard.font = f; _sCard.fontSize = 13; _sCard.normal.textColor = cText;
+            _sCard.normal.background = _texCard;
+            _sCard.border = new RectOffset(12, 12, 12, 12);
+            _sCard.padding = new RectOffset(12, 12, 10, 10);
+            _sCard.margin = new RectOffset(0, 0, 0, 0);
+
+            _sBtn = MakeButtonStyle(f, btn, btnH, btnA, cText, 13, false);
+            _sBtnPrimary = MakeButtonStyle(f, pri, priH, priA, HexColor(0x1c1305, 1f), 14, true);
+            _sBtnDanger = MakeButtonStyle(f, dng, dngH, dngA, HexColor(0xffb9b9, 1f), 13, false);
+            _sBtnGhost = MakeButtonStyle(f, ghost, btnH, btnA, cDim, 16, false);
+
+            _sField = new GUIStyle(GUI.skin.textField);
+            _sField.font = f; _sField.fontSize = 14;
+            _sField.normal.background = fld;
+            _sField.focused.background = fld;
+            _sField.hover.background = fld;
+            _sField.normal.textColor = cText;
+            _sField.focused.textColor = cText;
+            _sField.border = new RectOffset(12, 12, 12, 12);
+            _sField.padding = new RectOffset(10, 10, 6, 6);
+            _sField.margin = new RectOffset(0, 0, 0, 0);
+
+            _sDivider = new GUIStyle();
+            _sDivider.normal.background = _texDiv;
+            _sDivider.margin = new RectOffset(0, 0, 6, 6);
+
+            _sWindow = new GUIStyle(GUI.skin.window);
+            _sWindow.font = f; _sWindow.fontSize = 16; _sWindow.fontStyle = FontStyle.Bold;
+            _sWindow.normal.background = _texWin;
+            _sWindow.normal.textColor = cText;
+            // A focused/active window is drawn with the "on*" states — without
+            // these it falls back to Unity's default translucent gray window skin.
+            _sWindow.onNormal.background = _texWin; _sWindow.onNormal.textColor = cText;
+            _sWindow.onHover.background = _texWin; _sWindow.onHover.textColor = cText;
+            _sWindow.onActive.background = _texWin; _sWindow.onActive.textColor = cText;
+            _sWindow.focused.background = _texWin; _sWindow.focused.textColor = cText;
+            _sWindow.hover.background = _texWin; _sWindow.hover.textColor = cText;
+            _sWindow.active.background = _texWin; _sWindow.active.textColor = cText;
+            _sWindow.border = new RectOffset(14, 14, 14, 14);
+            _sWindow.padding = new RectOffset(16, 16, 14, 14);
+            _sWindow.margin = new RectOffset(0, 0, 0, 0);
+            _sWindow.alignment = TextAnchor.MiddleLeft;
+
+            _sToast = new GUIStyle(GUI.skin.box);
+            _sToast.font = f; _sToast.fontSize = 13;
+            _sToast.normal.background = _texToast;
+            _sToast.normal.textColor = cText;
+            _sToast.border = new RectOffset(12, 12, 12, 12);
+            _sToast.padding = new RectOffset(14, 14, 8, 8);
+            _sToast.alignment = TextAnchor.MiddleLeft;
         }
 
         private void OnGUI()
@@ -712,13 +1022,7 @@ namespace Coop
 
             if (_menuOpen)
             {
-                // v1.2.9: GUILayout.Window auto-sizes its height to the content. The
-                // fixed 420x540 GUI.Window clipped everything below ~540px — with the
-                // per-channel counters added since v1.0.9 (and the v1.2.8 session line)
-                // the bottom rows (会话 / 去重 / footer) were cut off in host mode
-                // (IP list + 3 member rows + 11 counter rows > 540px).
-                _windowRect = GUILayout.Window(0xBC0F, _windowRect, DrawWindow,
-                    "Bomber Crew 联机 v" + PluginVersion);
+                _windowRect = GUILayout.Window(0xBC0F, _windowRect, DrawWindow, "", _sWindow);
                 // keep the window on screen if the content got tall
                 if (_windowRect.y + _windowRect.height > Screen.height)
                     _windowRect.y = Mathf.Max(0f, Screen.height - _windowRect.height);
@@ -728,12 +1032,14 @@ namespace Coop
 
             if (!string.IsNullOrEmpty(_status) && Time.realtimeSinceStartup < _statusUntil)
             {
-                var old = GUI.color;
-                GUI.color = new Color(0f, 0f, 0f, 0.6f);
-                GUI.DrawTexture(new Rect(12f, Screen.height - 40f, 620f, 28f), Texture2D.whiteTexture);
-                GUI.color = old;
-                GUI.Label(new Rect(20f, Screen.height - 36f, 900f, 24f), _status, _label);
+                float w = Mathf.Min(620f, Screen.width - 24f);
+                GUI.Box(new Rect(12f, Screen.height - 46f, w, 34f), _status, _sToast);
             }
+        }
+
+        private void Divider()
+        {
+            GUILayout.Box(GUIContent.none, _sDivider, GUILayout.Height(1), GUILayout.ExpandWidth(true));
         }
 
         private void DrawWindow(int id)
@@ -747,66 +1053,53 @@ namespace Coop
 
             GUILayout.BeginVertical();
 
-            // ---- role / state -------------------------------------------------
+            // ---- header --------------------------------------------------------
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("BOMBER CREW 联机", _sTitle);
+            GUILayout.Space(6);
+            GUILayout.Label("v" + PluginVersion, _sSub);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("×", _sBtnGhost, GUILayout.Width(26), GUILayout.Height(24)))
+                _menuOpen = false;
+            GUILayout.EndHorizontal();
+            GUILayout.Label("By 123fa98", _sBy);
+            GUILayout.Label("最多 4 人 · 独立视角 · 各操作同步", _sSmall);
+            GUILayout.Space(8);
+
+            // ---- status row ----------------------------------------------------
             GUILayout.BeginHorizontal();
             if (listening)
                 GUILayout.Label("● 房主 · " + (1 + _host.ClientCount) + "/"
-                    + (NetHost.MaxClients + 1) + " 人在线", _host.ClientCount > 0 ? _ok : _warn);
+                    + (NetHost.MaxClients + 1) + " 人在线", _host.ClientCount > 0 ? _sOk : _sWarn);
             else if (guestConnected)
-                GUILayout.Label("● 已加入房主 · 我是 #" + _guest.ClientId, _ok);
+                GUILayout.Label("● 已加入房主 · 我是 #" + _guest.ClientId, _sOk);
             else if (guestConnecting)
-                GUILayout.Label("● 正在连接…", _warn);
+                GUILayout.Label("● 正在连接…", _sWarn);
             else
-                GUILayout.Label("● 未联机", _dim);
-
+                GUILayout.Label("● 未联机", _sDim);
             GUILayout.FlexibleSpace();
-            GUILayout.Label(scene, _dim);
+            GUILayout.Label(scene, _sSub);
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(4);
-
-            // v1.3.18: one-click diagnostics export for bug reports: writes
-            // BepInEx/CoopDiag.txt = version / role / session key / every F8
-            // counter + the tail of LogOutput.log.
-            if (GUILayout.Button("导出诊断（写入 BepInEx/CoopDiag.txt）", _button, GUILayout.Height(24)))
-                ExportDiagnostics();
+            Divider();
 
             if (listening)
             {
-                // ---- hosting ---------------------------------------------------
-                var ipList = NetHost.GetLocalIPv4();
-                GUILayout.Label("把下面的 IP 发给对方（端口 " + _port.Value + "）：", _label);
-                if (ipList.Count == 0)
-                {
-                    GUILayout.Label("未找到本机 IPv4，检查网络连接", _warn);
-                }
-                for (int i = 0; i < ipList.Count; i++)
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label("  " + ipList[i], _title);
-                    GUILayout.FlexibleSpace();
-                    if (GUILayout.Button("复制", _button, GUILayout.Width(64), GUILayout.Height(22)))
-                    {
-                        try { GUIUtility.systemCopyBuffer = ipList[i]; SetStatus("已复制 " + ipList[i], 2f); }
-                        catch { SetStatus("复制失败，请手动记录 IP", 2f); }
-                    }
-                    GUILayout.EndHorizontal();
-                }
-
-                GUILayout.Space(6);
-                GUILayout.Label("房间成员（" + (1 + _host.ClientCount) + "/"
-                    + (NetHost.MaxClients + 1) + "）：", _label);
-                GUILayout.Label("  #0  房主（我）  localhost", _dim);
-                var members = _host.GetClients();
-                for (int i = 0; i < members.Length; i++)
-                    GUILayout.Label("  #" + members[i].Id + "  " + members[i].Name
-                        + "  " + members[i].EndPoint, _dim);
-                if (_host.ClientCount >= NetHost.MaxClients)
-                    GUILayout.Label("  房间已满，新连接会被拒绝", _warn);
-
-                GUILayout.Space(6);
+                // ---- host: Steam invite + actions ------------------------------
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("强制同步", _button, GUILayout.Height(26)))
+                if (GUILayout.Button("邀请 Steam 好友", _sBtnPrimary, GUILayout.Height(32), GUILayout.ExpandWidth(true)))
+                {
+                    if (!SteamLobby.SteamReady)
+                        SetStatus("Steam 未就绪：请从 Steam 启动游戏", 3f);
+                    else
+                    {
+                        SteamLobby.InviteFriends();
+                        if (!string.IsNullOrEmpty(SteamLobby.LastError)) SetStatus(SteamLobby.LastError, 3f);
+                        else SetStatus("已打开 Steam 邀请窗口：选择好友 → 发送邀请", 3.5f);
+                    }
+                }
+                GUILayout.Space(6);
+                if (GUILayout.Button("强制同步", _sBtn, GUILayout.Height(32), GUILayout.Width(86)))
                 {
                     // Host: push the entire authoritative state to every guest in
                     // one packet (fuel / bomb racks / gun ammo / engines / system
@@ -837,127 +1130,204 @@ namespace Coop
                     }
                     catch (Exception e) { SetStatus("全量同步失败: " + e.Message, 3f); }
                 }
-                if (GUILayout.Button("关闭房间", _button, GUILayout.Height(26)))
+                GUILayout.Space(6);
+                if (GUILayout.Button("关闭房间", _sBtnDanger, GUILayout.Height(32), GUILayout.Width(86)))
                     StopHost();
                 GUILayout.EndHorizontal();
-            }
-            else if (!guestConnected && !guestConnecting)
-            {
-                // ---- idle: create or join --------------------------------------
-                if (GUILayout.Button("创建房间（我当房主）", _button, GUILayout.Height(32)))
-                    StartHost();
+
+                if (!SteamLobby.SteamReady)
+                    GUILayout.Label("Steam 未就绪：从 Steam 启动游戏后即可用 Steam 邀请好友", _sSmall);
+
+                GUILayout.Space(10);
+                GUILayout.Label("把下面的 IP 发给对方（端口 " + _port.Value + "）", _sH2);
+                GUILayout.Space(2);
+                var ipList = NetHost.GetLocalIPv4();
+                if (ipList.Count == 0)
+                {
+                    GUILayout.Label("未找到本机 IPv4，检查网络连接", _sWarn);
+                }
+                for (int i = 0; i < ipList.Count; i++)
+                {
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label("  " + ipList[i], _sLabel, GUILayout.Height(24));
+                    GUILayout.FlexibleSpace();
+                    if (GUILayout.Button("复制", _sBtn, GUILayout.Width(58), GUILayout.Height(24)))
+                    {
+                        try { GUIUtility.systemCopyBuffer = ipList[i]; SetStatus("已复制 " + ipList[i], 2f); }
+                        catch { SetStatus("复制失败，请手动记录 IP", 2f); }
+                    }
+                    GUILayout.EndHorizontal();
+                }
 
                 GUILayout.Space(8);
-                GUILayout.Label("或者加入别人的房间：", _label);
-
+                GUILayout.Label("房间成员（" + (1 + _host.ClientCount) + "/"
+                    + (NetHost.MaxClients + 1) + "）", _sH2);
+                GUILayout.Space(2);
+                GUILayout.Label("  #0   房主（我）  ·  localhost", _sDim);
+                var members = _host.GetClients();
+                for (int i = 0; i < members.Length; i++)
+                {
+                    bool isSteam = members[i].Id >= SteamHost.IdBase;
+                    string idTxt = isSteam
+                        ? ("#S" + (members[i].Id - SteamHost.IdBase + 1))
+                        : ("#" + members[i].Id);
+                    string where = isSteam ? "Steam" : members[i].EndPoint;
+                    GUILayout.Label("  " + idTxt + "   " + members[i].Name + "  ·  " + where, _sDim);
+                }
+                if (_host.ClientCount >= NetHost.MaxClients)
+                    GUILayout.Label("  房间已满，新连接会被拒绝", _sWarn);
+                if (SteamLobby.HostLobbyId != 0)
+                    GUILayout.Label("Steam 房间已创建（好友可见）· 已加入 " + Mathf.Max(1, SteamLobby.HostLobbyMembers) + " 人", _sSmall);
+            }
+            else if (guestConnected || guestConnecting)
+            {
+                // ---- guest: connected / connecting ------------------------------
+                string hostLine;
+                if (guestConnected && _guest.IsSteam)
+                    hostLine = "主机：Steam P2P 直连" + (string.IsNullOrEmpty(_guest.Steam.HostName) ? "" : " · " + _guest.Steam.HostName);
+                else
+                    hostLine = "主机：" + _guest.HostIp + ":" + _port.Value;
+                GUILayout.Label(hostLine, _sLabel);
+                if (guestConnected && SteamLobby.JoinedLobbyId != 0)
+                    GUILayout.Label("Steam 房间：已加入（成员 " + SteamLobby.JoinedLobbyMembers + "）", _sSmall);
+                GUILayout.Space(8);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("IP", _label, GUILayout.Width(24));
-                _ipText = GUILayout.TextField(_ipText, 64, _textField, GUILayout.Height(24));
-                if (GUILayout.Button("连接", _button, GUILayout.Width(70), GUILayout.Height(24)))
+                if (guestConnecting)
+                {
+                    if (GUILayout.Button("取消连接", _sBtn, GUILayout.Height(30), GUILayout.Width(110)))
+                        DisconnectGuest();
+                }
+                if (guestConnected)
+                {
+                    if (GUILayout.Button("断开连接", _sBtnDanger, GUILayout.Height(30), GUILayout.Width(110)))
+                        DisconnectGuest();
+                }
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                // ---- idle: create or join --------------------------------------
+                if (GUILayout.Button("创建房间（我当房主）", _sBtnPrimary, GUILayout.Height(38)))
+                    StartHost();
+
+                GUILayout.Space(10);
+                GUILayout.Label("或者加入别人的房间", _sH2);
+                GUILayout.Space(3);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("IP", _sLabel, GUILayout.Width(22), GUILayout.Height(28));
+                GUILayout.Space(4);
+                _ipText = GUILayout.TextField(_ipText, 64, _sField, GUILayout.Height(28), GUILayout.ExpandWidth(true));
+                GUILayout.Space(6);
+                if (GUILayout.Button("连接", _sBtnPrimary, GUILayout.Width(72), GUILayout.Height(28)))
                     ConnectTo(_ipText);
                 GUILayout.EndHorizontal();
 
                 if (!string.IsNullOrEmpty(_lastIp.Value) && _lastIp.Value != _ipText)
                 {
-                    if (GUILayout.Button("上次联机：" + _lastIp.Value, _button, GUILayout.Height(22)))
+                    GUILayout.Space(6);
+                    if (GUILayout.Button("上次联机：" + _lastIp.Value, _sBtn, GUILayout.Height(26)))
                     {
                         _ipText = _lastIp.Value;
                         ConnectTo(_ipText);
                     }
                 }
+
+                GUILayout.Space(8);
+                GUILayout.Label(SteamLobby.SteamReady
+                    ? "Steam 邀请：好友接受邀请后会自动加入；也可以先创建房间，再点「邀请 Steam 好友」。"
+                    : "Steam 未就绪：从 Steam 启动游戏后即可用 Steam 邀请。", _sSmall);
             }
 
-            if (guestConnected || guestConnecting)
-            {
-                GUILayout.Label("主机：" + _guest.HostIp + ":" + _port.Value, _label);
-                if (!guestConnected && GUILayout.Button("取消连接", _button, GUILayout.Height(24)))
-                {
-                    _guest.Disconnect();
-                    ActionSync.ClearPendingActions();
-                }
-                if (guestConnected && GUILayout.Button("断开连接", _button, GUILayout.Height(24)))
-                {
-                    _guest.Disconnect();
-                    ActionSync.ClearPendingActions();
-                }
-            }
+            // ---- diagnostics ---------------------------------------------------
+            GUILayout.Space(10);
+            Divider();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(_showDiag ? "▾ 收起详细计数" : "▸ 展开详细计数", _sBtn, GUILayout.Height(26), GUILayout.Width(132)))
+                _showDiag = !_showDiag;
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("导出诊断", _sBtn, GUILayout.Height(26), GUILayout.Width(84)))
+                ExportDiagnostics();
+            GUILayout.EndHorizontal();
 
-            // ---- counters ------------------------------------------------------
-            if (listening || guestConnected)
+            if (_showDiag)
             {
-                GUILayout.Space(6);
-                GUILayout.Label("----------------------------------------", _dim);
-                if (listening)
+                GUILayout.Space(4);
+                if (listening || guestConnected)
                 {
-                    GUILayout.Label("状态包 发出 " + _host.StatesSent + " · 指令 收到 " + CommandSync.Applied + " / 失败 " + CommandSync.Failed, _dim);
-                    GUILayout.Label("操作同步 收到 " + ActionSync.Applied + " / 失败 " + ActionSync.Failed
-                        + " · 点击 发出 " + CommandSync.Sent, _dim);
-                    GUILayout.Label("乘员交互 发出 " + InteractionSync.Sent + " · 收到 " + InteractionSync.Applied
-                        + " · 待重试 " + InteractionSync.PendingCount + " / 失败 " + InteractionSync.Failed, _dim);
-                    GUILayout.Label("机库/组员 发出 " + ConfigSync.CrewSent + " · 收到 " + ConfigSync.CrewApplied
-                        + " · 待处理 " + ConfigSync.DeferredCount + " / 失败 " + ConfigSync.CrewFailed, _dim);
-                    GUILayout.Label("周期对账 发出 " + PeriodicSync.Sent + " · 收到 " + PeriodicSync.Applied
-                        + " / 失败 " + PeriodicSync.Failures, _dim);
-                    GUILayout.Label("远端弹药 炸弹 标记 " + OrdnanceSync.MarkedBombs + " · 抑制 " + OrdnanceSync.SuppressedBombs
-                        + " · 火箭 抑制 " + OrdnanceSync.SuppressedRockets
-                        + " · 待重放 " + ActionSync.PendingActionCount, _dim);
-                    GUILayout.Label("战斗 伤害 收到 " + CombatSync.DmgIn + " · 结算 应用 " + CombatSync.WorldIn
-                        + " · 标记 收到 " + CombatSync.TagIn + " · 航向 收到 " + CombatSync.NavIn, _dim);
-                    // v1.3.14: fighter-hit routing (v1.3.10), target list incl. boats (v1.3.11), bomb load (v1.3.12)
-                    GUILayout.Label("敌机 命中上报 " + CombatSync.FighterHitOut + " · 目标 列表 " + CombatSync.TargetListCount
-                        + " · 弹舱配置 发出 " + ConfigSync.BombLoadSent, _dim);
-                    GUILayout.Label("机体 受伤 发出 " + UnitSync.HullOut + " · 弹仓 收到 " + UnitSync.BombIn
-                        + " · 炮塔 收到 " + UnitSync.GunIn, _dim);
-                    GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
-                        + " · 对账 " + AbilitySync.StatesIn, _dim);
+                    if (listening)
+                    {
+                        GUILayout.Label("状态包 发出 " + _host.StatesSent + " · 指令 收到 " + CommandSync.Applied + " / 失败 " + CommandSync.Failed, _sDim);
+                        GUILayout.Label("操作同步 收到 " + ActionSync.Applied + " / 失败 " + ActionSync.Failed
+                            + " · 点击 发出 " + CommandSync.Sent, _sDim);
+                        GUILayout.Label("乘员交互 发出 " + InteractionSync.Sent + " · 收到 " + InteractionSync.Applied
+                            + " · 待重试 " + InteractionSync.PendingCount + " / 失败 " + InteractionSync.Failed, _sDim);
+                        GUILayout.Label("机库/组员 发出 " + ConfigSync.CrewSent + " · 收到 " + ConfigSync.CrewApplied
+                            + " · 待处理 " + ConfigSync.DeferredCount + " / 失败 " + ConfigSync.CrewFailed, _sDim);
+                        GUILayout.Label("周期对账 发出 " + PeriodicSync.Sent + " · 收到 " + PeriodicSync.Applied
+                            + " / 失败 " + PeriodicSync.Failures, _sDim);
+                        GUILayout.Label("远端弹药 炸弹 标记 " + OrdnanceSync.MarkedBombs + " · 抑制 " + OrdnanceSync.SuppressedBombs
+                            + " · 火箭 抑制 " + OrdnanceSync.SuppressedRockets
+                            + " · 待重放 " + ActionSync.PendingActionCount, _sDim);
+                        GUILayout.Label("战斗 伤害 收到 " + CombatSync.DmgIn + " · 结算 应用 " + CombatSync.WorldIn
+                            + " · 标记 收到 " + CombatSync.TagIn + " · 航向 收到 " + CombatSync.NavIn, _sDim);
+                        // v1.3.14: fighter-hit routing (v1.3.10), target list incl. boats (v1.3.11), bomb load (v1.3.12)
+                        GUILayout.Label("敌机 命中上报 " + CombatSync.FighterHitOut + " · 目标 列表 " + CombatSync.TargetListCount
+                            + " · 弹舱配置 发出 " + ConfigSync.BombLoadSent, _sDim);
+                        GUILayout.Label("机体 受伤 发出 " + UnitSync.HullOut + " · 弹仓 收到 " + UnitSync.BombIn
+                            + " · 炮塔 收到 " + UnitSync.GunIn, _sDim);
+                        GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
+                            + " · 对账 " + AbilitySync.StatesIn, _sDim);
+                    }
+                    else
+                    {
+                        GUILayout.Label("状态包 收到 " + _guest.StatesReceived + " / 应用 " + StateSync.Applied, _sDim);
+                        GUILayout.Label("指令 发出 " + CommandSync.Sent + " · 操作 发出 " + ActionSync.Sent
+                            + " / 收到 " + ActionSync.Applied, _sDim);
+                        GUILayout.Label("乘员交互 发出 " + InteractionSync.Sent + " · 收到 " + InteractionSync.Applied
+                            + " · 待重试 " + InteractionSync.PendingCount + " / 失败 " + InteractionSync.Failed, _sDim);
+                        GUILayout.Label("机库/组员 发出 " + ConfigSync.CrewSent + " · 收到 " + ConfigSync.CrewApplied
+                            + " · 待处理 " + ConfigSync.DeferredCount + " / 失败 " + ConfigSync.CrewFailed, _sDim);
+                        GUILayout.Label("周期对账 收到 " + PeriodicSync.Applied + " / 失败 " + PeriodicSync.Failures, _sDim);
+                        GUILayout.Label("远端弹药 炸弹 标记 " + OrdnanceSync.MarkedBombs + " · 抑制 " + OrdnanceSync.SuppressedBombs
+                            + " · 火箭 抑制 " + OrdnanceSync.SuppressedRockets
+                            + " · 待重放 " + ActionSync.PendingActionCount, _sDim);
+                        GUILayout.Label("战斗 伤害 发出 " + CombatSync.DmgOut + " · 血量 应用 " + CombatSync.WorldIn
+                            + " · 标记 发出 " + CombatSync.TagOut + " · 目标 " + CombatSync.ObjIn, _sDim);
+                        // v1.3.14: guest fighter-hit routing + target list + bomb load
+                        GUILayout.Label("敌机 本机命中忽略 " + CombatSync.FighterHitDropped + " · 幽灵本地 " + CombatSync.FighterHitGhost
+                            + " · 断流放行 " + CombatSync.FighterHitLocal + " · 目标 列表 " + CombatSync.TargetListCount
+                            + " · 弹舱配置 收到 " + ConfigSync.BombLoadApplied, _sDim);
+                        GUILayout.Label("机体 受伤 应用 " + UnitSync.HullIn + " · 弹仓 应用 " + UnitSync.BombIn
+                            + " · 炮塔 应用 " + UnitSync.GunIn, _sDim);
+                        GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
+                            + " · 对账 " + AbilitySync.StatesIn, _sDim);
+                    }
+                    // v1.2.8: the current session state at a glance (field debugging)
+                    if (listening && _lastSessionPhase != 255)
+                        GUILayout.Label("会话 主机 phase=" + _lastSessionPhase + " mode=" + _lastSessionMode
+                            + " slot=" + _lastSessionSlot + " variant=" + (_lastSessionVariant ?? "")
+                            + " ref=" + (SessionSync.MissionRef ?? ""), _sDim);
+                    else if (guestConnected && SessionSync.GuestApplied > 0)
+                        GUILayout.Label("会话 已应用 " + SessionSync.StateSummary(), _sDim);
+
+                    GUILayout.Label("会话 去重 " + SessionSync.DuplicateIgnored
+                        + " · 任务跟随跳过 " + SessionSync.MissionSkipped
+                        + " · 暂停守护 " + PauseFix.GuardFixes, _sDim);
                 }
                 else
                 {
-                    GUILayout.Label("状态包 收到 " + _guest.StatesReceived + " / 应用 " + StateSync.Applied, _dim);
-                    GUILayout.Label("指令 发出 " + CommandSync.Sent + " · 操作 发出 " + ActionSync.Sent
-                        + " / 收到 " + ActionSync.Applied, _dim);
-                    GUILayout.Label("乘员交互 发出 " + InteractionSync.Sent + " · 收到 " + InteractionSync.Applied
-                        + " · 待重试 " + InteractionSync.PendingCount + " / 失败 " + InteractionSync.Failed, _dim);
-                    GUILayout.Label("机库/组员 发出 " + ConfigSync.CrewSent + " · 收到 " + ConfigSync.CrewApplied
-                        + " · 待处理 " + ConfigSync.DeferredCount + " / 失败 " + ConfigSync.CrewFailed, _dim);
-                    GUILayout.Label("周期对账 收到 " + PeriodicSync.Applied + " / 失败 " + PeriodicSync.Failures, _dim);
-                    GUILayout.Label("远端弹药 炸弹 标记 " + OrdnanceSync.MarkedBombs + " · 抑制 " + OrdnanceSync.SuppressedBombs
-                        + " · 火箭 抑制 " + OrdnanceSync.SuppressedRockets
-                        + " · 待重放 " + ActionSync.PendingActionCount, _dim);
-                    GUILayout.Label("战斗 伤害 发出 " + CombatSync.DmgOut + " · 血量 应用 " + CombatSync.WorldIn
-                        + " · 标记 发出 " + CombatSync.TagOut + " · 目标 " + CombatSync.ObjIn, _dim);
-                    // v1.3.14: guest fighter-hit routing + target list + bomb load
-                    GUILayout.Label("敌机 本机命中忽略 " + CombatSync.FighterHitDropped + " · 幽灵本地 " + CombatSync.FighterHitGhost
-                        + " · 断流放行 " + CombatSync.FighterHitLocal + " · 目标 列表 " + CombatSync.TargetListCount
-                        + " · 弹舱配置 收到 " + ConfigSync.BombLoadApplied, _dim);
-                    GUILayout.Label("机体 受伤 应用 " + UnitSync.HullIn + " · 弹仓 应用 " + UnitSync.BombIn
-                        + " · 炮塔 应用 " + UnitSync.GunIn, _dim);
-                    GUILayout.Label("技能 激活 发出 " + AbilitySync.StartsOut + " · 收到 " + AbilitySync.StartsIn
-                        + " · 对账 " + AbilitySync.StatesIn, _dim);
+                    GUILayout.Label("尚未联机，暂无计数。", _sDim);
                 }
-                // v1.2.8: the current session state at a glance (field debugging)
-                if (listening && _lastSessionPhase != 255)
-                    GUILayout.Label("会话 主机 phase=" + _lastSessionPhase + " mode=" + _lastSessionMode
-                        + " slot=" + _lastSessionSlot + " variant=" + (_lastSessionVariant ?? "")
-                        + " ref=" + (SessionSync.MissionRef ?? ""), _dim);
-                else if (guestConnected && SessionSync.GuestApplied > 0)
-                    GUILayout.Label("会话 已应用 " + SessionSync.StateSummary(), _dim);
-
-                GUILayout.Label("会话 去重 " + SessionSync.DuplicateIgnored
-                    + " · 任务跟随跳过 " + SessionSync.MissionSkipped
-                    + " · 暂停守护 " + PauseFix.GuardFixes, _dim);
             }
 
-            // (v1.2.9: no vertical FlexibleSpace here — an auto-sized GUILayout.Window
-            // has no spare height to distribute; a fixed spacer keeps the footer tight)
             GUILayout.Space(8);
             GUILayout.Label("最多 " + (NetHost.MaxClients + 1) + " 人：1 个房主 + "
                 + NetHost.MaxClients + " 位加入者，共用同一架飞机。\n"
                 + "房主选存档 → 所有人进同一机库 → 只有房主能开始任务。\n"
-                + "各自视角/鼠标/选中组员独立；ESC 查看界面不暂停游戏。", _dim);
+                + "各自视角/鼠标/选中组员独立；ESC 查看界面不暂停游戏。", _sSmall);
 
             GUILayout.EndVertical();
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 22f));
+            GUI.DragWindow(new Rect(0f, 0f, 10000f, 30f));
         }
 
         /// <summary>Join a host and remember the address for next time.</summary>
