@@ -24,7 +24,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.4.0";
+        public const string PluginVersion = "1.4.1";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -828,7 +828,7 @@ namespace Coop
         // ------------------------------------------------------------------
 
         // ==================================================================
-        // v1.4.0: F8 panel — dark rounded theme (amber accent, cards, buttons)
+        // v1.4.1: F8 panel — dark rounded theme (amber accent, pills, chips)
         // ==================================================================
 
         private static Color HexColor(int rgb, float a)
@@ -838,6 +838,12 @@ namespace Coop
 
         /// <summary>Rounded-rectangle texture for 9-slice GUIStyles (anti-aliased edge).</summary>
         private static Texture2D MakeRoundedTex(int size, float radius, Color fill, Color border, float borderWidth)
+        {
+            return MakeRoundedGradTex(size, radius, fill, fill, border, borderWidth);
+        }
+
+        /// <summary>Rounded rectangle with a vertical gradient (top -> bottom).</summary>
+        private static Texture2D MakeRoundedGradTex(int size, float radius, Color top, Color bottom, Color border, float borderWidth)
         {
             var tex = new Texture2D(size, size, TextureFormat.ARGB32, false);
             tex.wrapMode = TextureWrapMode.Clamp;
@@ -852,7 +858,8 @@ namespace Coop
                     float dy = Mathf.Max(0f, Mathf.Abs(y + 0.5f - half) - (half - radius));
                     float d = radius - Mathf.Sqrt(dx * dx + dy * dy);
                     float a = Mathf.Clamp01(d + 0.5f);
-                    Color c = (borderWidth > 0f && d < borderWidth) ? border : fill;
+                    Color c = Color.Lerp(bottom, top, y / (float)(size - 1));
+                    if (borderWidth > 0f && d < borderWidth) c = border;
                     c.a *= a;
                     px[y * size + x] = c;
                 }
@@ -892,9 +899,29 @@ namespace Coop
             return s;
         }
 
-        private Texture2D _texWin, _texCard, _texDiv, _texToast;
+        private static GUIStyle MakePillStyle(Font f, Texture2D tex, Color text, int fontSize)
+        {
+            var s = new GUIStyle(GUI.skin.box);
+            s.font = f;
+            s.fontSize = fontSize;
+            s.fontStyle = FontStyle.Bold;
+            s.alignment = TextAnchor.MiddleCenter;
+            s.border = new RectOffset(12, 12, 12, 12);
+            s.padding = new RectOffset(10, 10, 2, 3);
+            s.margin = new RectOffset(0, 0, 0, 0);
+            s.normal.background = tex;
+            s.normal.textColor = text;
+            s.hover.background = tex;
+            s.hover.textColor = text;
+            s.wordWrap = false;
+            return s;
+        }
+
+        private Texture2D _texWin, _texCard, _texDiv, _texToast, _texShadow, _texAccent;
         private GUIStyle _sWindow, _sLabel, _sTitle, _sH2, _sSub, _sBy, _sSmall, _sDim, _sOk, _sWarn, _sErr;
-        private GUIStyle _sBtn, _sBtnPrimary, _sBtnDanger, _sBtnGhost, _sField, _sCard, _sToast, _sDivider;
+        private GUIStyle _sBtn, _sBtnPrimary, _sBtnDanger, _sBtnGhost, _sField, _sCard, _sToast, _sDivider, _sAccentBar;
+        private GUIStyle _sPillOk, _sPillWarn, _sPillDim, _sTag, _sTagOk, _sTagDim, _sRow, _sAddr, _sShadow;
+        private float _winH;
 
         private void PrepareStyles()
         {
@@ -912,9 +939,12 @@ namespace Coop
             Color cAccent = HexColor(0xe9a13a, 1f);
 
             // ---- textures (24x24, 9-slice border 12) --------------------------
-            _texWin = MakeRoundedTex(24, 10f, HexColor(0x10141c, 0.985f), HexColor(0x2f3b52, 1f), 1.3f);
+            _texWin = MakeRoundedGradTex(24, 10f, HexColor(0x1a2231, 0.995f), HexColor(0x0c1017, 0.995f),
+                HexColor(0x36445e, 1f), 1.3f);
             _texCard = MakeRoundedTex(24, 10f, HexColor(0x171e2b, 0.95f), HexColor(0x27324a, 1f), 1.2f);
             _texDiv = MakeSolidTex(HexColor(0x2a3446, 0.95f));
+            _texAccent = MakeSolidTex(HexColor(0xe9a13a, 0.85f));
+            _texShadow = MakeRoundedTex(24, 10f, new Color(0f, 0f, 0f, 0.32f), new Color(0f, 0f, 0f, 0f), 0f);
             _texToast = MakeRoundedTex(24, 10f, HexColor(0x1c2434, 0.97f), HexColor(0x3d4d6a, 1f), 1.2f);
 
             Texture2D btn = MakeRoundedTex(24, 8f, HexColor(0x243044, 1f), HexColor(0x364763, 1f), 1.2f);
@@ -929,6 +959,13 @@ namespace Coop
             Texture2D fld = MakeRoundedTex(24, 8f, HexColor(0x0c1119, 1f), HexColor(0x2f3c52, 1f), 1.2f);
             Texture2D ghost = MakeRoundedTex(24, 8f, new Color(0f, 0f, 0f, 0f), new Color(0f, 0f, 0f, 0f), 0f);
 
+            Texture2D pillOk = MakeRoundedTex(24, 12f, HexColor(0x16352a, 1f), HexColor(0x2c6b4e, 1f), 1.2f);
+            Texture2D pillWarn = MakeRoundedTex(24, 12f, HexColor(0x3a3116, 1f), HexColor(0x6b5a2a, 1f), 1.2f);
+            Texture2D pillDim = MakeRoundedTex(24, 12f, HexColor(0x1d2635, 1f), HexColor(0x34425a, 1f), 1.2f);
+            Texture2D tagTex = MakeRoundedTex(24, 8f, HexColor(0x1a2334, 1f), HexColor(0x2e3c55, 1f), 1.2f);
+            Texture2D tagOk = MakeRoundedTex(24, 8f, HexColor(0x16352a, 1f), HexColor(0x2c6b4e, 1f), 1.2f);
+            Texture2D rowTex = MakeRoundedTex(24, 8f, HexColor(0x151c29, 0.95f), HexColor(0x263146, 1f), 1.2f);
+
             // ---- text styles --------------------------------------------------
             _sLabel = new GUIStyle(GUI.skin.label);
             _sLabel.font = f; _sLabel.fontSize = 14; _sLabel.normal.textColor = cText;
@@ -937,10 +974,10 @@ namespace Coop
             _sLabel.padding = new RectOffset(0, 0, 0, 0);
 
             _sTitle = new GUIStyle(_sLabel);
-            _sTitle.fontSize = 18; _sTitle.fontStyle = FontStyle.Bold;
+            _sTitle.fontSize = 19; _sTitle.fontStyle = FontStyle.Bold;
 
             _sH2 = new GUIStyle(_sLabel);
-            _sH2.fontSize = 12; _sH2.fontStyle = FontStyle.Bold; _sH2.normal.textColor = cDim;
+            _sH2.fontSize = 12; _sH2.fontStyle = FontStyle.Bold; _sH2.normal.textColor = HexColor(0xb9c6d8, 1f);
 
             _sSub = new GUIStyle(_sLabel);
             _sSub.fontSize = 12; _sSub.normal.textColor = cDim;
@@ -975,6 +1012,29 @@ namespace Coop
             _sBtnDanger = MakeButtonStyle(f, dng, dngH, dngA, HexColor(0xffb9b9, 1f), 13, false);
             _sBtnGhost = MakeButtonStyle(f, ghost, btnH, btnA, cDim, 16, false);
 
+            _sPillOk = MakePillStyle(f, pillOk, HexColor(0x8eeaa9, 1f), 13);
+            _sPillWarn = MakePillStyle(f, pillWarn, HexColor(0xffd166, 1f), 13);
+            _sPillDim = MakePillStyle(f, pillDim, HexColor(0xa9b6c9, 1f), 13);
+            _sTag = MakePillStyle(f, tagTex, HexColor(0xaebdd2, 1f), 11);
+            _sTagOk = MakePillStyle(f, tagOk, HexColor(0x8eeaa9, 1f), 11);
+            _sTagDim = MakePillStyle(f, tagTex, HexColor(0x7d8a9e, 1f), 11);
+
+            _sRow = new GUIStyle(GUI.skin.box);
+            _sRow.font = f; _sRow.fontSize = 12; _sRow.normal.textColor = cText;
+            _sRow.normal.background = rowTex;
+            _sRow.border = new RectOffset(12, 12, 12, 12);
+            _sRow.padding = new RectOffset(10, 10, 5, 5);
+            _sRow.margin = new RectOffset(0, 0, 0, 0);
+            _sRow.alignment = TextAnchor.MiddleLeft;
+
+            _sAddr = new GUIStyle(GUI.skin.box);
+            _sAddr.font = f; _sAddr.fontSize = 14; _sAddr.normal.textColor = cText;
+            _sAddr.normal.background = fld;
+            _sAddr.border = new RectOffset(12, 12, 12, 12);
+            _sAddr.padding = new RectOffset(10, 10, 4, 4);
+            _sAddr.margin = new RectOffset(0, 0, 0, 0);
+            _sAddr.alignment = TextAnchor.MiddleLeft;
+
             _sField = new GUIStyle(GUI.skin.textField);
             _sField.font = f; _sField.fontSize = 14;
             _sField.normal.background = fld;
@@ -989,6 +1049,15 @@ namespace Coop
             _sDivider = new GUIStyle();
             _sDivider.normal.background = _texDiv;
             _sDivider.margin = new RectOffset(0, 0, 6, 6);
+
+            _sAccentBar = new GUIStyle();
+            _sAccentBar.normal.background = _texAccent;
+            _sAccentBar.margin = new RectOffset(0, 0, 0, 0);
+
+            _sShadow = new GUIStyle();
+            _sShadow.normal.background = _texShadow;
+            _sShadow.border = new RectOffset(12, 12, 12, 12);
+            _sShadow.margin = new RectOffset(0, 0, 0, 0);
 
             _sWindow = new GUIStyle(GUI.skin.window);
             _sWindow.font = f; _sWindow.fontSize = 16; _sWindow.fontStyle = FontStyle.Bold;
@@ -1022,7 +1091,15 @@ namespace Coop
 
             if (_menuOpen)
             {
-                _windowRect = GUILayout.Window(0xBC0F, _windowRect, DrawWindow, "", _sWindow);
+                // soft drop shadow from last frame's measured size
+                if (_winH > 0f)
+                    GUI.Box(new Rect(_windowRect.x + 4f, _windowRect.y + 6f, _windowRect.width, _winH),
+                        GUIContent.none, _sShadow);
+                // height 1 each frame -> GUILayout.Window auto-fits the card to its content
+                Rect r = _windowRect;
+                r.height = 1f;
+                _windowRect = GUILayout.Window(0xBC0F, r, DrawWindow, "", _sWindow);
+                _winH = _windowRect.height;
                 // keep the window on screen if the content got tall
                 if (_windowRect.y + _windowRect.height > Screen.height)
                     _windowRect.y = Mathf.Max(0f, Screen.height - _windowRect.height);
@@ -1042,6 +1119,25 @@ namespace Coop
             GUILayout.Box(GUIContent.none, _sDivider, GUILayout.Height(1), GUILayout.ExpandWidth(true));
         }
 
+        private static void Tag(string text, GUIStyle style, float height)
+        {
+            float w = style.CalcSize(new GUIContent(text)).x + style.padding.left + style.padding.right;
+            GUILayout.Box(text, style, GUILayout.Width(w), GUILayout.Height(height));
+        }
+
+        private void SectionHeader(string title, string hint)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(title, _sH2);
+            if (!string.IsNullOrEmpty(hint))
+            {
+                GUILayout.Space(6);
+                GUILayout.Label(hint, _sSmall);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+        }
+
         private void DrawWindow(int id)
         {
             bool listening = _host != null && _host.Listening;
@@ -1056,38 +1152,41 @@ namespace Coop
             // ---- header --------------------------------------------------------
             GUILayout.BeginHorizontal();
             GUILayout.Label("BOMBER CREW 联机", _sTitle);
-            GUILayout.Space(6);
-            GUILayout.Label("v" + PluginVersion, _sSub);
+            GUILayout.Space(8);
+            Tag("v" + PluginVersion, _sTag, 20f);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("×", _sBtnGhost, GUILayout.Width(26), GUILayout.Height(24)))
                 _menuOpen = false;
             GUILayout.EndHorizontal();
             GUILayout.Label("By 123fa98", _sBy);
-            GUILayout.Label("最多 4 人 · 独立视角 · 各操作同步", _sSmall);
+            GUILayout.Space(6);
+            GUILayout.Box(GUIContent.none, _sAccentBar, GUILayout.Height(2), GUILayout.ExpandWidth(true));
             GUILayout.Space(8);
 
             // ---- status row ----------------------------------------------------
             GUILayout.BeginHorizontal();
             if (listening)
-                GUILayout.Label("● 房主 · " + (1 + _host.ClientCount) + "/"
-                    + (NetHost.MaxClients + 1) + " 人在线", _host.ClientCount > 0 ? _sOk : _sWarn);
+                Tag("● 房主 · " + (1 + _host.ClientCount) + "/"
+                    + (NetHost.MaxClients + 1) + " 人在线", _host.ClientCount > 0 ? _sPillOk : _sPillWarn, 26f);
             else if (guestConnected)
-                GUILayout.Label("● 已加入房主 · 我是 #" + _guest.ClientId, _sOk);
+                Tag("● 已加入房主 · 我是 #" + _guest.ClientId, _sPillOk, 26f);
             else if (guestConnecting)
-                GUILayout.Label("● 正在连接…", _sWarn);
+                Tag("● 正在连接…", _sPillWarn, 26f);
             else
-                GUILayout.Label("● 未联机", _sDim);
+                Tag("● 未联机", _sPillDim, 26f);
             GUILayout.FlexibleSpace();
-            GUILayout.Label(scene, _sSub);
+            Tag(SteamLobby.SteamReady ? "Steam 已就绪" : "Steam 未就绪", SteamLobby.SteamReady ? _sTagOk : _sTagDim, 20f);
+            GUILayout.Space(4);
+            Tag(scene, _sTag, 20f);
             GUILayout.EndHorizontal();
 
+            GUILayout.Space(8);
             Divider();
 
             if (listening)
             {
                 // ---- host: Steam invite + actions ------------------------------
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("邀请 Steam 好友", _sBtnPrimary, GUILayout.Height(32), GUILayout.ExpandWidth(true)))
+                if (GUILayout.Button("邀请 Steam 好友", _sBtnPrimary, GUILayout.Height(36), GUILayout.ExpandWidth(true)))
                 {
                     if (!SteamLobby.SteamReady)
                         SetStatus("Steam 未就绪：请从 Steam 启动游戏", 3f);
@@ -1099,7 +1198,8 @@ namespace Coop
                     }
                 }
                 GUILayout.Space(6);
-                if (GUILayout.Button("强制同步", _sBtn, GUILayout.Height(32), GUILayout.Width(86)))
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button("强制同步", _sBtn, GUILayout.Height(30), GUILayout.ExpandWidth(true)))
                 {
                     // Host: push the entire authoritative state to every guest in
                     // one packet (fuel / bomb racks / gun ammo / engines / system
@@ -1131,16 +1231,16 @@ namespace Coop
                     catch (Exception e) { SetStatus("全量同步失败: " + e.Message, 3f); }
                 }
                 GUILayout.Space(6);
-                if (GUILayout.Button("关闭房间", _sBtnDanger, GUILayout.Height(32), GUILayout.Width(86)))
+                if (GUILayout.Button("关闭房间", _sBtnDanger, GUILayout.Height(30), GUILayout.ExpandWidth(true)))
                     StopHost();
                 GUILayout.EndHorizontal();
 
                 if (!SteamLobby.SteamReady)
                     GUILayout.Label("Steam 未就绪：从 Steam 启动游戏后即可用 Steam 邀请好友", _sSmall);
 
-                GUILayout.Space(10);
-                GUILayout.Label("把下面的 IP 发给对方（端口 " + _port.Value + "）", _sH2);
-                GUILayout.Space(2);
+                GUILayout.Space(12);
+                SectionHeader("房间地址", "把下面的 IP 发给对方 · 端口 " + _port.Value);
+                GUILayout.Space(4);
                 var ipList = NetHost.GetLocalIPv4();
                 if (ipList.Count == 0)
                 {
@@ -1149,9 +1249,9 @@ namespace Coop
                 for (int i = 0; i < ipList.Count; i++)
                 {
                     GUILayout.BeginHorizontal();
-                    GUILayout.Label("  " + ipList[i], _sLabel, GUILayout.Height(24));
-                    GUILayout.FlexibleSpace();
-                    if (GUILayout.Button("复制", _sBtn, GUILayout.Width(58), GUILayout.Height(24)))
+                    GUILayout.Box(ipList[i], _sAddr, GUILayout.Height(26), GUILayout.ExpandWidth(true));
+                    GUILayout.Space(6);
+                    if (GUILayout.Button("复制", _sBtn, GUILayout.Width(52), GUILayout.Height(26)))
                     {
                         try { GUIUtility.systemCopyBuffer = ipList[i]; SetStatus("已复制 " + ipList[i], 2f); }
                         catch { SetStatus("复制失败，请手动记录 IP", 2f); }
@@ -1159,11 +1259,10 @@ namespace Coop
                     GUILayout.EndHorizontal();
                 }
 
-                GUILayout.Space(8);
-                GUILayout.Label("房间成员（" + (1 + _host.ClientCount) + "/"
-                    + (NetHost.MaxClients + 1) + "）", _sH2);
-                GUILayout.Space(2);
-                GUILayout.Label("  #0   房主（我）  ·  localhost", _sDim);
+                GUILayout.Space(12);
+                SectionHeader("房间成员", (1 + _host.ClientCount) + " / " + (NetHost.MaxClients + 1));
+                GUILayout.Space(4);
+                GUILayout.Box("  #0   房主（我）  ·  localhost", _sRow, GUILayout.Height(24));
                 var members = _host.GetClients();
                 for (int i = 0; i < members.Length; i++)
                 {
@@ -1172,7 +1271,7 @@ namespace Coop
                         ? ("#S" + (members[i].Id - SteamHost.IdBase + 1))
                         : ("#" + members[i].Id);
                     string where = isSteam ? "Steam" : members[i].EndPoint;
-                    GUILayout.Label("  " + idTxt + "   " + members[i].Name + "  ·  " + where, _sDim);
+                    GUILayout.Box("  " + idTxt + "   " + members[i].Name + "  ·  " + where, _sRow, GUILayout.Height(24));
                 }
                 if (_host.ClientCount >= NetHost.MaxClients)
                     GUILayout.Label("  房间已满，新连接会被拒绝", _sWarn);
@@ -1184,10 +1283,12 @@ namespace Coop
                 // ---- guest: connected / connecting ------------------------------
                 string hostLine;
                 if (guestConnected && _guest.IsSteam)
-                    hostLine = "主机：Steam P2P 直连" + (string.IsNullOrEmpty(_guest.Steam.HostName) ? "" : " · " + _guest.Steam.HostName);
+                    hostLine = "Steam P2P 直连" + (string.IsNullOrEmpty(_guest.Steam.HostName) ? "" : " · " + _guest.Steam.HostName);
                 else
-                    hostLine = "主机：" + _guest.HostIp + ":" + _port.Value;
-                GUILayout.Label(hostLine, _sLabel);
+                    hostLine = _guest.HostIp + ":" + _port.Value;
+                SectionHeader("已连接的主机", "");
+                GUILayout.Space(4);
+                GUILayout.Box("  " + hostLine, _sRow, GUILayout.Height(26));
                 if (guestConnected && SteamLobby.JoinedLobbyId != 0)
                     GUILayout.Label("Steam 房间：已加入（成员 " + SteamLobby.JoinedLobbyMembers + "）", _sSmall);
                 GUILayout.Space(8);
@@ -1207,14 +1308,14 @@ namespace Coop
             else
             {
                 // ---- idle: create or join --------------------------------------
-                if (GUILayout.Button("创建房间（我当房主）", _sBtnPrimary, GUILayout.Height(38)))
+                if (GUILayout.Button("创建房间（我当房主）", _sBtnPrimary, GUILayout.Height(42)))
                     StartHost();
 
-                GUILayout.Space(10);
-                GUILayout.Label("或者加入别人的房间", _sH2);
-                GUILayout.Space(3);
+                GUILayout.Space(12);
+                SectionHeader("加入别人的房间", "填房主的 IP 地址");
+                GUILayout.Space(4);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("IP", _sLabel, GUILayout.Width(22), GUILayout.Height(28));
+                GUILayout.Label("IP", _sSub, GUILayout.Width(20), GUILayout.Height(28));
                 GUILayout.Space(4);
                 _ipText = GUILayout.TextField(_ipText, 64, _sField, GUILayout.Height(28), GUILayout.ExpandWidth(true));
                 GUILayout.Space(6);

@@ -1,6 +1,6 @@
-# 两机实机回归清单（当前插件 v1.4.0）
+# 两机实机回归清单（当前插件 v1.4.1）
 
-> 用途：两台电脑都装 **v1.4.0**（`BepInEx/plugins` 里只留 `BomberCrewMultiplayer.dll`），按下面顺序跑一遍。
+> 用途：两台电脑都装 **v1.4.1**（`BepInEx/plugins` 里只留 `BomberCrewMultiplayer.dll`），按下面顺序跑一遍。
 > 每项都写清「怎么操作 → 看什么（画面 / F8 计数 / 日志）→ 期望结果」。发现问题时把
 > **两端**的 `BepInEx/LogOutput.log`（必要时加 F8 面板截图）一起发来，日志里的关键字能直接定位到通道。
 >
@@ -30,7 +30,7 @@
 
 - [ ] 启动后在 `LogOutput.log` 搜索 `Patch check:` → **不应出现** `has NO patch` / `not found`
       （`Harmony patched NN game methods.` 的 NN 应 ≥ 80）。
-- [ ] 版本行：`Bomber Crew Co-op (Independent Views) v1.4.0 loaded. Protocol v2`。
+- [ ] 版本行：`Bomber Crew Co-op (Independent Views) v1.4.1 loaded. Protocol v2`。
 - [ ] 旧名 DLL 清理：`plugins/` 里只有 `BomberCrewMultiplayer.dll`。
 
 ## 1. 连接 / 房间
@@ -71,7 +71,7 @@
 | 无尽模式进入三连/大满贯波次（v1.3.12/v1.3.13） | 约 1 秒内客机弹舱装载（挂架/炸弹数）与房主一致；房主投弹/装弹客机表现一致；**同配置不会反复重置客机弹舱**（挂架状态不被冲掉） |
 | 多计数目标（v1.3.17：「摧毁 N 个目标」「拍 N 张照」等） | 房主清单显示 1/3、2/3 时客机实时同步显示同样 n/N；完成瞬间两边都变完成（客机不卡未完成）；失败类计数同样跟房主 |
 | 护航船任务（v1.3.11：BombBoat / FriendlyBoat） | 任一方炸到船 → 两边同一艘船掉血/爆炸一致；船被毁 → 两边都触发失败/完成表现（目标以房主为准） |
-| F8「导出诊断」（v1.4.0） | 生成 `BepInEx/CoopDiag.txt`：version 1.4.0 / role / session / 各计数 / 日志尾 120 行 |
+| F8「导出诊断」（v1.4.1） | 生成 `BepInEx/CoopDiag.txt`：version 1.4.1 / role / session / 各计数 / 日志尾 120 行 |
 | 炮塔对敌机造成伤害（v1.3.10 / F8 v1.3.14） | 击落一架敌机的时间 ≈ 单机（不再约 2 倍快）；两边同一架敌机血量/死亡一致；客机炮塔仍有弹道/命中特效；**F8：房主「敌机 命中上报」增长、客机「本机命中忽略」增长、「断流放行」应保持 0** |
 | 炮塔瞄准/开火 | 对端看到同一门炮开火（假开火不重复结算）；伤害只算一次；**连续开火时两边弹药/弹链读数与换链时机在 ~1 秒内一致**（v1.3.5） |
 | 燃油混合 / 增压 | 两边一致 |

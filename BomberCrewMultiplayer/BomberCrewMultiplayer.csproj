@@ -10,7 +10,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <DebugType>none</DebugType>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <!--
       v1.3.23: reproducible builds.
       The SDK appends "+<current git commit>" to AssemblyInformationalVersion by
