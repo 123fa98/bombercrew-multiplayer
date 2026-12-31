@@ -1,0 +1,18 @@
+v1.6.0 - Enemy aircraft mirror (fixes "different enemy planes on each screen while bombing") + DLC support (USAAF / Secret Weapons)
+
+ENEMY AIRCRAFT: HOST-AUTHORITATIVE ROSTER, MIRRORED ON EVERY GUEST
+- Before: guests only received host fighter positions and soft-matched them onto the fighters their own mission scripts had spawned. Host-only waves (later waves, out-of-bounds waves, endless waves, DLC aces, freshly launched V1/V2 rockets) were never created on the guest; a fighter the host had destroyed kept flying on the guest as a ghost; guest-only fighters kept flying too; and the guest's fighters kept running their own AI (heading and movement were simulated locally). Result: different numbers, types, positions and headings of enemy aircraft on the two screens - most obvious during a bombing run.
+- Now: the host appends its complete active enemy aircraft roster to every state packet (stable id, fighter type, bomber-relative position, world rotation). The guest mirrors it exactly: missing aircraft are created from the same prefab; aircraft that left the host's roster (shot down / gone) are removed with an explosion effect; any fighter spawned by the guest's own mission scripts is hidden; mirrored aircraft have their local AI and self-moving dynamics disabled and are driven only by host data (extrapolated between packets and smoothed).
+- Result: both players see the same enemy aircraft - same count, same types, same positions and headings, and the same kills at the same moment.
+- Compatible both ways: the roster block is appended after the old fighter section (state version and network protocol unchanged). Older guests ignore it; a new guest talking to an older host falls back to the old soft matching.
+
+DLC SUPPORT (USAAF / Secret Weapons)
+- DLC add-on campaign missions: the guest used to search only the base campaign for the host's mission, so DLC missions from the airbase briefing "add-on campaigns" tabs were never found and the guest stayed in the airbase. The guest now resolves the DLC campaign the host last selected (carried in the shared save) and then all installed DLC campaigns, and follows the host into the same DLC mission.
+- DLC enemy aircraft are mirrored too: DLC extra fighter types (jets, rocket interceptors, Stukas...), DLC enemy aces, and V1 / V2 rockets launched from launch sites all arrive on the guest as the same aircraft. V1 reaching London and V2 escaping are settled on the host only; the guest no longer launches its own rockets or fires V2_ESCAPED locally.
+- While mirroring, the guest no longer spawns its own waves, out-of-bounds fighters, launcher rockets or random aces.
+- Diagnostics: new guest F8 counter line "Fighters host roster / mirrored / created / removed / locals hidden"; CoopDiag.txt gains a dlc line and roster counters in the fighters line; log prints DLC installed, GameMode, and "DLC mission resolved" lines.
+- Notes: DLC aces are mirrored as aircraft on the guest (the host owns the ace objective and announcements). DLC endless packs keep the existing endless sync.
+
+FILES
+- Archive: BomberCrew_multiplayer_Mod V1.6.0.zip
+- Compatible with v1.0.0 - v1.5.0 (protocol v2); updating both sides is recommended for the new mirror and DLC support.

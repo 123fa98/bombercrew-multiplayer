@@ -242,6 +242,12 @@ class VerifyPatches
             ("EndlessModePackSelect", "m_dlcToLookFor2"),
             ("CampaignModePackSelect","m_defaultGameMode"),
             ("CampaignModePackSelect","m_dlcToLookFor"),
+            // v1.6.0 host-authoritative fighter roster (FighterSync)
+            ("FighterCoordinator",    "m_fighterTypePrefabsTotal"),
+            ("FighterAI",             "m_currentState"),
+            ("FighterPlane",          "m_explodeEffect"),
+            ("AceFighterInMission",   "m_defeatObjective"),
+            ("AceFighterInMission",   "m_isDestroyed"),
         };
 
         foreach (var (fcls, ffield) in fields)

@@ -276,6 +276,11 @@ namespace Coop
                 w.Byte(0);
             }
 
+            // v1.6.0: complete host-authoritative fighter roster (stable id + type +
+            // position/rotation), appended after the legacy section so older guests
+            // (which stop reading here) still work and newer guests can mirror it.
+            FighterSync.BuildRoster(w, bomber);
+
             Sent++;
             return w.ToArray();
         }
@@ -290,7 +295,7 @@ namespace Coop
 
         public static bool IsHostFighter(FighterPlane fp)
         {
-            try { return fp != null && _hostFighterIds.Contains(fp.GetInstanceID()); }
+            try { return fp != null && (_hostFighterIds.Contains(fp.GetInstanceID()) || FighterSync.IsPuppet(fp)); }
             catch { return false; }
         }
 
@@ -397,9 +402,31 @@ namespace Coop
             // at ~5 Hz). Skip ApplyEnemies so the guest keeps the last enemy positions
             // and the host-fighter set untouched.
             if (count > 0)
-                ApplyEnemies(bomber, r, count);
+            {
+                // v1.6.0: once the host's roster block is being applied, the legacy
+                // key/nearest soft matching must not touch the guest's fighters any
+                // more - just consume its bytes.
+                if (FighterSync.MirrorActive) SkipLegacyEnemies(r, count);
+                else ApplyEnemies(bomber, r, count);
+            }
+
+            // v1.6.0: host-authoritative fighter roster (absent when the host is older).
+            if (r.HasMore) FighterSync.ApplyRoster(bomber, r);
 
             Applied++;
+        }
+
+        /// <summary>v1.6.0: consume the legacy fighter entries without acting on them.</summary>
+        private static void SkipLegacyEnemies(PayloadReader r, int count)
+        {
+            int n = Mathf.Clamp(count, 0, MaxEnemies);
+            for (int i = 0; i < n; i++)
+            {
+                r.UShort();
+                r.Float(); r.Float(); r.Float();
+                r.Float(); r.Float(); r.Float(); r.Float();
+                r.Byte();
+            }
         }
 
         private static bool IsOnGround(BomberState bs)

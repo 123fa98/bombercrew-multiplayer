@@ -1,7 +1,7 @@
-# 验证快照（v1.5.0 · 离线门禁全过 + Steam P2P 回环测试 46/46）
+# 验证快照（v1.6.0 · 离线门禁全过 + Steam P2P 回环测试 46/46）
 
-> 快照时间：2026-12-31 19:10（Asia/Shanghai）
-> 插件版本：**v1.5.0**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
+> 快照时间：2027-01-01 04:05（Asia/Shanghai）
+> 插件版本：**v1.6.0**（`CoopPlugin.PluginVersion`）· 网络协议 v2 · 构建 `0 错误 / 0 警告`
 > 复现方式：在仓库根目录运行 `dotnet build BomberCrewMultiplayer/BomberCrewMultiplayer.csproj -c Release`
 > （自动安装到游戏目录）→ `python tools/pack.py` → `python tools/verify-all.py`。
 
@@ -12,11 +12,11 @@
 | 门禁 | 结果 | 覆盖内容 |
 |---|---|---|
 | build plugin | PASS（0 错误 / 0 警告） | 插件 Release 构建 |
-| ActionAudit | **182 verified / 0 warnings / 0 failures** | 对真实 `gamedlls/Assembly-CSharp.dll` 校验：96 个 Harmony 补丁目标（类+方法+签名）、70 个反射字段、启动 `VerifyPatch` 查找、`HarmonyPatch` 类归属 |
-| VerifyPatches | ALL PATCH TARGETS VERIFIED | 独立工具再校验 96 个目标（含嵌套类型/动态安装补丁：9 个机体部位 `DamageGetPassthrough`、`SkillRefreshTimer.SkillTimer` 2 方法与 75 字段/2 嵌套结果字段） |
-| patch coverage | ALL PATCH CLASSES COVERED（85/85） | 源码中每个 `[HarmonyPatch]` 类都在审计清单里 |
-| patch params | **85 verified / 0 bad / 0 skipped** | 用 Cecil 读构建出的插件 DLL + 游戏 DLL：每个补丁类（含 `tk2dUIItem_Release_Capture`、`UISelector_GetScreenPosition_Patch` 等非 `P_*` 命名）的 `Prefix`/`Postfix` 参数名与类型、`__instance` 类型、`__result` 类型必须与真实目标方法一致（Harmony 按参数名注入，名字错会让该类整个失效） |
-| patch safety | **PATCH SAFETY CLEAN** | 扫描 87 个 `Prefix`/`Postfix`/`Finalizer`：每个都自带 `try/catch`，或只做纯赋值/字段读取，或只调用本身有 `try/catch` 的辅助方法（异常不会漏进被补丁的游戏方法） |
+| ActionAudit | **192 verified / 0 warnings / 0 failures** | 对真实 `gamedlls/Assembly-CSharp.dll` 校验：101 个 Harmony 补丁目标（90 个补丁类；类+方法+签名）、80 个反射字段、启动 `VerifyPatch` 查找、`HarmonyPatch` 类归属（v1.6.0 新增 FighterSync 5 补丁 + 5 反射字段） |
+| VerifyPatches | ALL PATCH TARGETS VERIFIED | 独立工具再校验 101 个目标（含嵌套类型/动态安装补丁：9 个机体部位 `DamageGetPassthrough`、`SkillRefreshTimer.SkillTimer` 2 方法与 80 字段/2 嵌套结果字段） |
+| patch coverage | ALL PATCH CLASSES COVERED（90 个补丁类 / 101 个审计目标） | 源码中每个 `[HarmonyPatch]` 类都在审计清单里 |
+| patch params | **90 verified / 0 bad / 0 skipped** | 用 Cecil 读构建出的插件 DLL + 游戏 DLL：每个补丁类（含 `tk2dUIItem_Release_Capture`、`UISelector_GetScreenPosition_Patch` 等非 `P_*` 命名）的 `Prefix`/`Postfix` 参数名与类型、`__instance` 类型、`__result` 类型必须与真实目标方法一致（Harmony 按参数名注入，名字错会让该类整个失效） |
+| patch safety | **PATCH SAFETY CLEAN** | 扫描 92 个 patch 方法（`Prefix`/`Postfix`/`Finalizer`）：每个都自带 `try/catch`，或只做纯赋值/字段读取，或只调用本身有 `try/catch` 的辅助方法（异常不会漏进被补丁的游戏方法） |
 | kind space | KIND SPACE CLEAN | 53 个 `KIND_*` 常量：无冲突、每个都被恰好一个通道认领、每常量在源码中出现 ≥3 次（声明+认领+处理点） |
 | follow guard | FOLLOW GUARD CLEAN | 客机跟随流程调用必包 `SessionFollow.Run`；7 个流程拦截前缀都带 `IsGuest() && !Following` 闸 |
 | field coverage | FIELD COVERAGE CLEAN | 源码 `AccessTools.Field(typeof(X),"f")` 与动态安装补丁目标 ⊆ 审计/VerifyPatches 清单 |
@@ -29,12 +29,12 @@
 
 | 项 | 值 |
 |---|---|
-| 已安装 DLL | `D:\steam\steamapps\common\BomberCrew\BepInEx\plugins\BomberCrewMultiplayer.dll`，**230912 字节** |
-| 构建 DLL SHA-256 | `790DEAC362478E06CCF8EEE0F8445359773F242F2FC699F380AA56BE84CC8AD2` |
+| 已安装 DLL | `D:\steam\steamapps\common\BomberCrew\BepInEx\plugins\BomberCrewMultiplayer.dll`，**243200 字节** |
+| 构建 DLL SHA-256 | `A70A8C5346DCC6CC1F7047F1AC3543F0377C0ECE153BD9D083722BD2280771D1` |
 | 已安装 DLL SHA-256 | 同构建（一致；双开测试的客机副本也一致） |
-| 发布包 | `dist/BomberCrew_multiplayer_Mod V1.5.0.zip`，**697865 字节**，SHA-256 `1F7C26F490BE3E5A8159FAE363600DE370324152C900B081EE1355175E56F610` |
-| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.5.0、`By 123fa98` 与快速验证清单 |
-| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.5.0.md`、`docs/release-notes/v1.4.1.md`、`docs/release-notes/v1.4.0.md`、`docs/release-notes/v1.3.23.md` 等。**v1.5.0 起文件命名格式**：`BomberCrew_multiplayer_Mod V<版本>`（目录 / zip / GitHub 附件；历史版本同步重命名） |
+| 发布包 | `dist/BomberCrew_multiplayer_Mod V1.6.0.zip`，**704827 字节**，SHA-256 `7A07FAABAA384668AF41EECC38A2DCFA1881F4CD5304D373D7184381D9A3FFEA` |
+| zip 内 DLL | 与已安装一致（SHA-256 相同）；zip 内 `使用说明.txt` 带 v1.6.0、`By 123fa98` 与快速验证清单（含 1.6.0 敌机镜像 / DLC 说明） |
+| 文档 | `README.md`、`docs/SMOKE-TEST.md`、`docs/CHANGES-SINCE-v1.0.7.md`、`docs/REGRESSION-PLAN.md`、`docs/SYNC-MODEL.md`、`docs/SYNC-COVERAGE.md`、`docs/release-notes/v1.6.0.md`、`docs/release-notes/v1.5.0.md`、`docs/release-notes/v1.4.1.md`、`docs/release-notes/v1.4.0.md`、`docs/release-notes/v1.3.23.md` 等。**v1.5.0 起文件命名格式**：`BomberCrew_multiplayer_Mod V<版本>`（目录 / zip / GitHub 附件；历史版本同步重命名） |
 
 ## 三、实机验证（v1.3.20：2026-12-19 本机双开，127.0.0.1:27015）
 
@@ -64,7 +64,24 @@
 - **画面**：客机窗口截图确认任务中飞行（兰开斯特、组员列表 Barton/Bensley/Mackenzie/Gordon、速度控制可见）。
 - **结论**：「开始任务后客机卡死/未响应」已修复并双开实测通过。
 
-## 四、v1.5.0 变更（本次）
+## 四、v1.6.0 变更（本次）
+
+- **敌机镜像同步（修「投弹时双方视角敌机不同」）** —— 新增 `Sync/FighterSync.cs`：
+  - 房主 `StateSync.Build` 在旧敌机段之后追加名单块 `[0x52][ver=1][count] × {uint hostId, str typeId, float lx ly lz, float qx qy qz qw, byte flags}`（每包 10Hz；`hostId` 按实例稳定分配；`typeId` 由 `FighterCoordinator.m_fighterTypePrefabsTotal` 的 prefab 名匹配，含 DLC 追加机型）。`StateSync.VERSION` 仍为 5、`NetIo.PROTOCOL_VERSION` 仍为 2：旧版客机读旧敌机段后停止 → 忽略尾部；新版客机连旧版房主时 `PayloadReader.HasMore == false` → 不启用镜像，保留旧软匹配（`ApplyEnemies`）。
+  - 客机 `StateSync.Apply`：旧敌机段在镜像生效后只 `SkipLegacyEnemies` 消费字节；随后 `FighterSync.ApplyRoster` 按名单 `GetFighterForId(typeId)` 实例化同型号傀儡机（`Instantiate` → 关闭 `FighterAI`、关闭 `FighterDynamics` 的自走子类如 `FighterDynamicsV2Rocket`、关闭 `FighterRocketLauncher` / `AceFighterInMission`、`SetFromArea(null,false)`、把 `m_currentState` 置 `KeepingRange` 让 `AreAnyFightersEngaged()` 与房主一致）。位置/朝向由 `CoopPlugin.LateUpdate → FighterSync.LateTick` 每帧写入：目标位置 = 上次名单位置 + 速度估计 × 帧龄（最多外推 0.3 s），`Vector3.Lerp/Quaternion.Slerp` 指数平滑；单包位移 > 300 单位直接吸附。
+  - 名单里消失的傀儡机 → 播 `m_explodeEffect` 特效（`PoolManager.GetFromPoolSlow` + `SetFromCurrentPage`）后 `Destroy`，不调用 `FighterPlane.SetDestroyed`（避免客机本地触发任务 trigger / 战绩 / XP）。
+  - `RetireLocalFighters`：客机本地任务脚本生成的任何非傀儡 `FighterPlane` → `CleanupLocalAce`（移除本地误登记的 `m_defeatObjective`、置 `m_isDestroyed`）→ `SetActive(false)`；`FighterSync.IsPuppet` 并入 `StateSync.IsHostFighter`（客机对傀儡机的命中仍被吞掉）。
+  - 5 个 Harmony 前缀（`FighterSync.SuppressLocalSpawns` = 客机在线且镜像生效）：`FightersHazardArea.Spawn`、`OutOfBoundsTrigger.Update`、`LauncherSite.Update`、`AceFighterSpawner.Init`、`AceFighterSpawner.DoSpawn` → 客机本地不再生成初始/越界/发射场/王牌敌机；单机与旧版房主不受影响（前缀放行）。
+  - 客机断开 / 场景切换：`FighterSync.ResetOnDisconnect` / `LateTick` 场景变化时清空傀儡机表与本地隐藏记录。
+- **DLC 支持（USAAF / Secret Weapons）**：
+  - `SessionSync.FindMission`：先在当前 `GameFlow.GetCampaign()` 找；找不到再按 `SaveData.GetLastDLCCampaignSelected()` 对应 `DLCExpansionCampaign`（`DLCManager.LoadAssetFromBundle("CAMPAIGN_"+bundle)`）→ 其余已安装 DLC 的 `GetCampaign()` / `GetGameMode().GetCampaign()` / `GetEndlessGameMode().GetCampaign()` 查找；命中日志 `DLC mission resolved: ref=… from DLC '…' (add-on campaign)`。修客机无法跟随进入 DLC 追加战役关卡。
+  - DLC 机型 / 王牌 / V1·V2 火箭通过名单镜像自然覆盖（同 prefab）；客机本地 `LauncherSite` / `AceFighterSpawner` 被压住；V2 傀儡关闭自走动力学（不在客机本地 `FireTrigger("V2_ESCAPED")`）。
+  - `CoopPlugin`：`DlcDiagTick()` 每 2 s 采样并仅在变化时打印 `DLC installed: …`、`GameMode: <name> prefix=… endless=…`；`CoopDiag.txt` 新增 `dlc` 行、fighters 行追加 `roster:` 计数；F8 客机详细计数新增「敌机 名单 N · 镜像 N · 新建 N · 移除 N · 本地隐藏 N」（`Localization.cs` 同步英文 `Fighters host roster …`）。
+- **工程**：`tools/action-audit-inputs.json` 新增 5 补丁目标 + 5 反射字段；`tools/VerifyPatches/VerifyPatches.cs` 字段表新增 5 项；`BomberCrewMultiplayer.csproj` 加入 `Sync\FighterSync.cs`；版本 1.6.0。
+- **验证**：构建 0 错误 / 0 警告（243200 字节）；`verify-all` 15 步全过（ActionAudit 192 verified、patch classes 90、CheckPatchParams 90 verified / 0 bad / 0 skipped、patch safety 92 methods、field coverage clean、docs/artifacts consistent、NetTest 84/84）；`SteamNetTest` 46/46（未改传输/本地化字典内容，仅 +1 条 F8 文案）。
+- **本次未实机验证**（未启动游戏）：敌机镜像的实际观感（傀儡机位置/朝向跟随、爆炸移除、DLC 王牌/V1·V2）、DLC 追加战役任务跟随、客机本地刷新压制的实际效果、旧版房主兼容。请按 `docs/SMOKE-TEST.md` §0c 实测。
+
+## 五、v1.5.0 变更
 
 - **Steam 联机健壮性（参考 BomberCrewMP `src/SteamFlight.cs`；传输/同步逻辑不变）**：
   - `SteamLobby`：`SteamApps.GetAppBuildId()` → `GameBuildId`（本机 13221080）写入大厅 `coop_build`；
@@ -95,7 +112,7 @@
   F8 房主视图截图确认 `Steam 覆盖层未启用` 黄色标签 + 提示 + `游戏 build 13221080`。
   **未实测**：双账号邀请互连、覆盖层开启后的邀请窗口、20 s 超时、大厅丢失重建、房主离开提示、toast 新位置与英文界面实机观感（英文文案由单测覆盖）。
 
-## 五、v1.4.1 变更
+## 六、v1.4.1 变更
 
 - **F8 面板继续美化（纯 UI，不改同步/协议）**：状态胶囊（`● 房主 · N/4 人在线` 等 → 绿/黄/灰圆角色块）、
   Steam 状态标签 + 场景标签 + 版本号小标签、`By 123fa98` 下 2px 琥珀强调线、窗口自动贴合内容高度
@@ -107,7 +124,7 @@
 - 实机截图确认（v1.4.1 房主视图）：状态胶囊、Steam 标签、场景标签、版本标签、强调线、地址框、成员条、自动高度正常。
 - 无协议变更。
 
-## 六、v1.4.0 变更
+## 七、v1.4.0 变更
 
 - **F8 面板全新界面**（`CoopPlugin.PrepareStyles` / `OnGUI` / `DrawWindow` 重写）：深色圆角 9-slice 卡片
   （运行时 `MakeRoundedTex` 生成贴图，无外部素材）+ 琥珀色主按钮 + 折叠式「详细计数」（`_showDiag` 默认 false）
@@ -135,7 +152,7 @@
   - 新 F8 面板实机截图：未联机 / 房主（含折叠计数）；`_dualtest/ui_after2.png`、`_dualtest/ui_host.png`。
   - 说明：双 Steam 账号互连本机无法自动化；传输层已用回环测试覆盖。
 
-## 七、v1.3.23 变更
+## 八、v1.3.23 变更
 
 - **构建可复现**：SDK 默认把当前 git commit 嵌进 `AssemblyInformationalVersion`
   （`1.3.22+a533b80…`），包在提交前构建 → 内嵌的是**上一个** commit，提交后重建哈希必变，
@@ -150,14 +167,14 @@
   `_outbox.Enqueue(OutMsg{OnlyId=client.Id})`，由发送线程按 FIFO 发出；接受线程立即继续。
 - 无协议变更、无同步行为变更。
 
-## 八、v1.3.22 变更
+## 九、v1.3.22 变更
 
 - **v1.3.22（本次）**：`Sync/StateSync.cs` 敌机位置同步 10Hz→5Hz（每 2 包发一次，非敌机包写 `count=0`
   客机跳过并保留上一次敌机位置/host-fighter 集合；飞机/操控/组员仍 10Hz）+ 热路径缓冲复用
   （`_byKeyScratch`/`_usedScratch`/`_crewScratch` 静态复用）。修「客机越打越卡、敌机一多就卡 + 掉帧 + 飞机抖动」。
 - 无协议语义变更，仅发送节奏/内存优化。
 
-## 九、v1.3.21 变更
+## 十、v1.3.21 变更
 
 - **v1.3.21（本次）**：`Net/NetHost.cs` 大帧分块发送（16KB 一块，逐块 `Write`，对协议透明）
   + 发送超时 `SendTimeout` 1000ms → 5000ms。修「跨网联机（Radmin/VPN 隧道）第二个人连不进来」：
@@ -165,7 +182,7 @@
   （实机：`Guest #N connected → Sent session snapshot → Guest #N disconnected` 反复 8 次）。
 - 无协议变更，仅发送侧更健壮；与 v1.3.20 的「任务内 OP_CANCEL 洪泛卡死」是两个独立问题。
 
-## 十、v1.3.20 / v1.3.19 变更
+## 十一、v1.3.20 / v1.3.19 变更
 
 - **v1.3.20（本次）**：`AbilitySync.CaptureCancel` 只在计时器真的「激活→结束」时广播 OP_CANCEL
   （`_activeCache` 去重）；`ApplyCancel` 对已不激活计时器直接返回不调 `FinishEarly`；
@@ -175,7 +192,7 @@
   更新/会话/状态各步 `MarkStep`、客机 `Session taken: phase=… len=…`、
   DBG 行加 `abStartOut/abCancelOut/abStartIn/abCancelIn/abStateIn/abFail`。
 
-## 十一、仍未实测 / 需继续实机确认
+## 十二、仍未实测 / 需继续实机确认
 
 - 本机双开已确认：连接、会话跟随（menu→airbase→mission）、任务内状态同步、点击同步、暂停 view-only、
   技能计时器同步（开始/取消/对账）均正常；**其余逐项仍需按 [`docs/SMOKE-TEST.md`](SMOKE-TEST.md) 走**：
@@ -185,7 +202,7 @@
 - 出问题时在 F8 面板点 **「导出诊断」**，把**两端各一份 `BepInEx/CoopDiag.txt`** + 第几步 + 复现步骤发我；
   看门狗行 `WATCHDOG: … at step [...]` 会直接给出卡在哪一步。
 
-## 十二、此前复核记录（无改动）
+## 十三、此前复核记录（无改动）
 
 - `StateSync` 的 `ApplyControlState` / `ApplyFlightState` / `ApplyCrew`；`InteractionSync` 捕获/重放/重试；
   `NetHost` 后台发送线程/超时；`UnitSync.PollBombs/ApplyBombs`；`SessionHooks` 流程拦截与结算后重载；

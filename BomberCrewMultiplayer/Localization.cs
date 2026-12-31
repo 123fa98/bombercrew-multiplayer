@@ -99,6 +99,7 @@ namespace Coop
             { "敌机 本机命中忽略 {0} · 幽灵本地 {1} · 断流放行 {2} · 目标 列表 {3} · 弹舱配置 收到 {4}", "Fighter self-hits ignored {0} · local ghosts {1} · stall passthrough {2} · target list {3} · bomb load in {4}" },
             { "机体 受伤 应用 {0} · 弹仓 应用 {1} · 炮塔 应用 {2}", "Hull damage applied {0} · bomb bay applied {1} · turrets applied {2}" },
             // session lines
+            { "敌机 名单 {0} · 镜像 {1} · 新建 {2} · 移除 {3} · 本地隐藏 {4}", "Fighters host roster {0} · mirrored {1} · created {2} · removed {3} · locals hidden {4}" },
             { "会话 主机 phase={0} mode={1} slot={2} variant={3} ref={4}", "Session host phase={0} mode={1} slot={2} variant={3} ref={4}" },
             { "会话 已应用 {0}", "Session applied {0}" },
             { "会话 去重 {0} · 任务跟随跳过 {1} · 暂停守护 {2}", "Session duplicates {0} · mission-follow skipped {1} · pause guard {2}" },

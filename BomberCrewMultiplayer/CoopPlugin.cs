@@ -24,7 +24,7 @@ namespace Coop
     {
         public const string PluginGuid = "workbuddy.bombercrew.coop";
         public const string PluginName = "Bomber Crew Co-op (Independent Views)";
-        public const string PluginVersion = "1.5.0";
+        public const string PluginVersion = "1.6.0";
 
         internal static ManualLogSource Log;
         public static CoopPlugin Local;
@@ -113,6 +113,10 @@ namespace Coop
         private float _statusUntil;
         private bool _stylesReady;
         private bool _showDiag;
+        // v1.6.0: DLC / GameMode diagnostics (logged once per change, shown in CoopDiag.txt)
+        private float _dlcNextTick;
+        private string _dlcLogged = "";
+        private string _modeLogged = "";
         private Rect _windowRect = new Rect(20f, 20f, 450f, 520f);
 
         // session state polling (host): detect scene/mode/slot changes and broadcast
@@ -390,6 +394,7 @@ namespace Coop
             {
                 _hbTick = Environment.TickCount;      // v1.3.19 watchdog heartbeat
                 MarkStep("update:start");
+                DlcDiagTick();
                 if (Input.GetKeyDown(KeyCode.F8)) _menuOpen = !_menuOpen;
 
                 // v1.4.0: Steam lobby / invite / Steam P2P transport (coexists with TCP).
@@ -572,6 +577,7 @@ namespace Coop
                         try { ActionSync.ClearPendingActions(); } catch { }
                         try { InteractionSync.Reset(); } catch { }
                         try { SteamLobby.LeaveJoinedLobby(); } catch { }
+                        try { FighterSync.ResetOnDisconnect(); } catch { }
                         _steamFallbackIps = null;
                     }
                     _wasGuestConnected = guestNow;
@@ -594,6 +600,79 @@ namespace Coop
         // ESC / pause repair lives in Sync/PauseFix.cs. It is driven by a Harmony
         // postfix on MainActionButtonMonitor.Update rather than from here, so a
         // throwing sync tick can never disable the pause key.
+
+        /// <summary>v1.6.0: after every Update/FixedUpdate — drive the guest's mirrored
+        /// enemy aircraft from the host's roster and hide locally spawned fighters.</summary>
+        private void LateUpdate()
+        {
+            try { FighterSync.LateTick(); } catch { }
+        }
+
+        // ------------------------------------------------------------------
+        // v1.6.0: DLC / GameMode diagnostics
+        // ------------------------------------------------------------------
+
+        /// <summary>Installed DLC bundle names as the game sees them, e.g.
+        /// "dlcmissionpack01,dlcmissionpack02,dlcskinpack01,..." (for logs / diag).</summary>
+        private static string DlcInstalledList()
+        {
+            try
+            {
+                var dlc = Singleton<DLCManager>.Instance;
+                if (dlc == null) return "(?)";
+                var list = dlc.GetCurrentInstalledDLCs();
+                if (list == null || list.Count == 0) return "(none)";
+                return string.Join(",", list.ToArray());
+            }
+            catch { return "(err)"; }
+        }
+
+        private static string CurrentGameModeInfo()
+        {
+            try
+            {
+                var gf = Singleton<GameFlow>.Instance;
+                var gm = gf != null ? gf.GetGameMode() : null;
+                if (gm == null) return "(none)";
+                return gm.name + " prefix=" + gm.GetSaveDataPrefix() + " endless=" + gm.UseEndlessDifficulty();
+            }
+            catch { return "(err)"; }
+        }
+
+        private static string LastDlcSelected()
+        {
+            try
+            {
+                var sd = Singleton<SaveDataContainer>.Instance;
+                var d = sd != null ? sd.Get() : null;
+                if (d == null) return "";
+                return d.GetLastDLCCampaignSelected() ?? "";
+            }
+            catch { return ""; }
+        }
+
+        private void DlcDiagTick()
+        {
+            try
+            {
+                float now = Time.realtimeSinceStartup;
+                if (now < _dlcNextTick) return;
+                _dlcNextTick = now + 2f;
+                string dlcs = DlcInstalledList();
+                if (dlcs != _dlcLogged && dlcs != "(?)" && dlcs != "(err)")
+                {
+                    _dlcLogged = dlcs;
+                    Log.LogInfo("DLC installed: " + dlcs);
+                }
+                string mode = CurrentGameModeInfo();
+                if (mode != _modeLogged && mode != "(none)" && mode != "(err)")
+                {
+                    _modeLogged = mode;
+                    Log.LogInfo("GameMode: " + mode);
+                }
+            }
+            catch { }
+        }
 
         /// <summary>
         /// Diagnostic-only helpers driven by environment variables (BCDM_DUMP / BCDM_TEST_CMD).
@@ -1530,6 +1609,11 @@ namespace Coop
 
                     GUILayout.Label(Loc.F("会话 去重 {0} · 任务跟随跳过 {1} · 暂停守护 {2}",
                         SessionSync.DuplicateIgnored, SessionSync.MissionSkipped, PauseFix.GuardFixes), _sDim);
+                    // v1.6.0: enemy aircraft mirror (host roster -> guest puppets)
+                    if (!listening)
+                        GUILayout.Label(Loc.F("敌机 名单 {0} · 镜像 {1} · 新建 {2} · 移除 {3} · 本地隐藏 {4}",
+                            FighterSync.LastRosterCount, FighterSync.PuppetsAlive, FighterSync.PuppetsCreated,
+                            FighterSync.PuppetsDestroyed, FighterSync.LocalRetired), _sDim);
                 }
                 else
                 {
@@ -1716,7 +1800,13 @@ namespace Coop
                 + " navIn=" + CombatSync.NavIn + " objIn=" + CombatSync.ObjIn + " failures=" + CombatSync.Failures);
             sb.AppendLine("fighters  : hitOut(host)=" + CombatSync.FighterHitOut + " hitDropped(guest)=" + CombatSync.FighterHitDropped
                 + " hitGhost=" + CombatSync.FighterHitGhost + " hitLocalFailOpen=" + CombatSync.FighterHitLocal
-                + " targetList=" + CombatSync.TargetListCount);
+                + " targetList=" + CombatSync.TargetListCount
+                + " | v1.6.0 roster: last=" + FighterSync.LastRosterCount + " puppetsAlive=" + FighterSync.PuppetsAlive
+                + " created=" + FighterSync.PuppetsCreated + " removed=" + FighterSync.PuppetsDestroyed
+                + " localRetired=" + FighterSync.LocalRetired + " rosterPkts=" + FighterSync.RosterPackets
+                + " rosterEntries=" + FighterSync.RosterEntries + " mirrorActive=" + FighterSync.MirrorActive);
+            sb.AppendLine("dlc       : installed=" + DlcInstalledList() + " mode=" + CurrentGameModeInfo()
+                + " lastDlcCampaignSelected=" + LastDlcSelected());
             sb.AppendLine("unit      : hullOut=" + UnitSync.HullOut + " hullIn=" + UnitSync.HullIn + " bombIn=" + UnitSync.BombIn
                 + " gunIn=" + UnitSync.GunIn + " failures=" + UnitSync.Failures
                 + " sinceHostPacket=" + UnitSync.SinceHostPacket.ToString("0.00"));

@@ -1,13 +1,13 @@
-# 快速验证清单（v1.5.0 · 两机/多机实测按这个顺序走一遍）
+# 快速验证清单（v1.6.0 · 两机/多机实测按这个顺序走一遍）
 
 > 目的：用最短时间确认「联机功能完全正常可用，任何操作都同步」。
 > 每步给出**怎么操作 / 应该看到什么 / 失败时先看哪**。完整逐项对照见 `docs/REGRESSION-PLAN.md`，
 > 同步模型/权威口径见 `docs/SYNC-MODEL.md`，逐版本说明见 `docs/release-notes/`。
 >
-> 前置：**两端版本完全一致（v1.5.0）**；游戏目录 `BepInEx\plugins\BomberCrewMultiplayer.dll` 与本发布包一致。
+> 前置：**两端版本完全一致（v1.6.0）**；游戏目录 `BepInEx\plugins\BomberCrewMultiplayer.dll` 与本发布包一致。
 > 出问题时请提供：**两端各一份 `BepInEx\CoopDiag.txt`**（游戏内按 F8 → 点「导出诊断」即可，内含版本/角色/会话键/全部 F8 计数 + 日志尾 120 行）+ 第几步 + 复现步骤（谁在哪一步做了什么）。
 > 也可附两端 F8 截图。
-> F8 面板 = 游戏内按 F8（v1.5.0 新界面）：上半区是连接/成员/按钮，计数默认折叠 —— 点 **「▸ 展开详细计数」** 展开（见文末对照）；右上角 `×` 或再按 F8 关闭。
+> F8 面板 = 游戏内按 F8（v1.6.0 界面）：上半区是连接/成员/按钮，计数默认折叠 —— 点 **「▸ 展开详细计数」** 展开（见文末对照）；右上角 `×` 或再按 F8 关闭。
 
 ---
 
@@ -15,10 +15,10 @@
 
 | 步骤 | 应该看到 |
 |---|---|
-| 两端都启动游戏，进主菜单 | 日志：`Bomber Crew Co-op (Independent Views) v1.5.0 loaded. Protocol v2, up to 4 players …`；无 `Patch check: … has NO patch` 告警 |
+| 两端都启动游戏，进主菜单 | 日志：`Bomber Crew Co-op (Independent Views) v1.6.0 loaded. Protocol v2, up to 4 players …`；无 `Patch check: … has NO patch` 告警 |
 | 房主按 F8 → 点【创建房间（我当房主）】（端口默认 27015） | 日志：`Hosting on 0.0.0.0:27015 (max 4 players)`；F8 状态行显示「● 房主 · N/4」 |
 | 客机按 F8 → 填房主 IP:端口 → 连接 | 连上后客机日志：`Connected to host …`；房主 F8：客机数 1，`指令 收到` 随客机动作增长 |
-| 客机 F8 看版本行 | `v1.5.0 loaded. Protocol v2`（版本不一致会在握手明确拒绝并提示） |
+| 客机 F8 看版本行 | `v1.6.0 loaded. Protocol v2`（版本不一致会在握手明确拒绝并提示） |
 
 **失败看**：日志 `Connection refused` / `Protocol mismatch` / 防火墙端口；满员（第 4 个客机）应看到明确拒绝提示（`Room full`）。
 
@@ -41,6 +41,22 @@
 
 **失败看**：`Steam lobby: creating …` 之后没有 `Steam lobby created`（看 `Steam CreateLobby failed: …`；20 秒没回调会 `Steam CreateLobby timed out after 20000 ms` 并提示重试）；`Steam lobby lost (members=… owner=…) — a new lobby will be created for this room`（房主大厅丢失，自动重建）；`Steam lobby: host is no longer in the lobby …`（客机发现房主离开，提示「房主已关闭 Steam 房间」）；`房主的游戏版本（build X）与你的（build Y）不同`（游戏 build 不一致，进房被拒）；`Steam connect timed out` 且没有回退（看 `Steam P2P connection closed: …` / `Steam send returned …`）；`Steam 邀请的房主版本是 vX，你是 vY`（两端版本不一致）。
 说明：Steam 邀请的「两个 Steam 账号互连」本机无法自动化；传输层已用回环测试 `test/SteamNetTest` 覆盖（46 断言）。
+
+## 0c. v1.6.0：敌机镜像（双方看到同一批敌机）+ DLC
+
+> 重点回归用户报告：「投弹时双方视角敌机不同」。
+
+| 步骤 | 预期（两端对照） |
+|---|---|
+| 房主开始任意有敌机的任务，进入投弹/轰炸阶段 | 两端同一时刻看到的敌机**数量、型号、位置、朝向一致**；客机 F8 详细计数出现 `敌机 名单 N · 镜像 N · 新建 … · 移除 … · 本地隐藏 …`，`镜像` = 房主当前敌机数；`CoopDiag.txt` 的 `fighters` 行有 `roster: last=… puppetsAlive=… created=… removed=… localRetired=… rosterPkts=… mirrorActive=True` |
+| 房主炮手击落一架敌机 | 两端几乎同一时刻少同一架（客机端该傀儡机带爆炸特效消失）；客机 F8 `敌机 移除` 递增；客机不会继续看到幽灵机 |
+| 新一波敌机（越界 / 后续 / 无尽 / DLC 王牌）出现 | 客机同样出现同型号敌机（`敌机 新建` 递增）；客机本地不再额外多出敌机（`本地隐藏` 只在任务开局 / 王牌随机时增加，之后不再持续增长）；客机日志无异常 |
+| 客机炮手开火打敌机 | 客机有弹道/命中特效；`本机命中忽略` 增长；房主 `命中上报` 增长；敌机血量/击落由房主结算，两端一致 |
+| DLC 战役（USAAF / Secret Weapons） | 房主在机库简报页切到 DLC 追加战役标签 → 选关开始 → 客机跟随进同一关（客机日志 `DLC mission resolved: ref=… from DLC '…' (add-on campaign)`、`MissionFollow: GoToMission returned ok=True`）；两端日志有 `DLC installed: dlcmissionpack01,dlcmissionpack02,…` 与 `GameMode: …` |
+| DLC 王牌 / V1·V2 火箭 | 房主遇到 / 发射的 DLC 王牌、V1、V2 在客机同位置出现同型号傀儡机；房主击落 / V1 命中伦敦 / V2 逃脱后客机同步消失；客机本地不会另发一枚火箭，也不会本地触发 `V2_ESCAPED` |
+| 兼容：新版客机连旧版房主（≤v1.5.0） | 不报错、不断线；客机退回旧软匹配（`CoopDiag.txt` `fighters` 行 `mirrorActive=False`、`rosterPkts=0`）；旧版客机连 v1.6.0 房主行为与 v1.5.0 相同 |
+
+**失败看**：客机 `fighters` 行 `rosterPkts=0` 或 `mirrorActive=False`（没收到名单块 / 退回旧逻辑）→ 看是否与旧版房主混连、或 `Mission mismatch`；`created` 增长但 `puppetsAlive` 一直 0 → `GetFighterForId` 取不到 prefab（对照两端 `DLC installed` 是否一致）；客机 `本地隐藏` 持续增长 → 客机本地还在生成敌机（看 `Harmony patched NN game methods` 是否含新前缀、`CheckPatchParams` 是否 90 verified）；DLC 任务客机不跟随 → 看客机日志有无 `DLC mission resolved`，或 `GameMode for save prefix '…' not found on guest`。
 
 ## 1. 房主选存档 → 客机跟随进机库（原始投诉线，重点）
 
@@ -74,7 +90,7 @@
 | 炮塔瞄准/开火/炮手技能（专注、防御射击、试射、弹种、导弹）/ 无线电（情报、自动标记、喷火支援）/ 桶滚 / 紧急俯冲 / 规避高炮 / 拍照 | 对端看到同一门炮开火、同一技能激活、同一冷却扫条；`技能 激活/收到/对账` 增长 |
 | 炮塔连续打一整个弹链 | `弹舱/弹链`读数两边约 1 秒内一致、换链时机基本同时（v1.3.5） |
 | 炮手打敌机 | 击落耗时≈单机（不再 2 倍快）；两边同一架掉血/死亡；房主 F8 `敌机 命中上报`↑、客机 `敌机 本机命中忽略`↑（正常）、`断流放行`=0 |
-| 敌机靠近/被击落 | 两边同一架敌机位置/朝向/摧毁一致（中途加入残留幽灵敌机：客机本地可打掉） |
+| 敌机靠近/被击落 | 两边同一架敌机位置/朝向/摧毁一致；**v1.6.0 起为房主名单镜像**：客机 F8 详细计数出现 `敌机 名单 N · 镜像 N · 新建 … · 移除 … · 本地隐藏 …`，`镜像` = 房主当前敌机数；房主击落一架 → 客机同刻带爆炸移除同一架；客机不再有幽灵敌机（连旧版房主才退回旧软匹配） |
 
 ## 4. 机体伤害与起火（房主权威）
 
@@ -147,7 +163,8 @@
 
 - 客机不显示结算界面（结算/写档以房主为准，客机在房主保存后重载机库）。
 - **无尽模式波次目标/高炮**：两端各自随机生成，波次目标不同步（HUD 分数/波次号/弹舱配置已同步）。
-- **敌机波次/触发**：不同步波次数量/触发；不补建房主独有的敌机、不删除幽灵敌机（幽灵敌机客机本地可击落）。
+- **敌机波次/触发（v1.6.0）**：房主权威名单镜像——房主每包发完整名单（稳定编号/机型/位置/朝向），客机按同型号创建/移除/隐藏本地幽灵，傀儡机不跑本地 AI；镜像生效时客机本地 `FightersHazardArea` / `OutOfBoundsTrigger` / `LauncherSite` / `AceFighterSpawner` 不再生成敌机。连旧版房主（≤v1.5.0）时自动退回旧的软匹配（旧行为保留）。
+- **DLC**：DLC 追加战役任务（USAAF / Secret Weapons 的 Add-on campaigns 关卡）可跟随；DLC 机型/王牌/V1·V2 火箭纳入镜像；DLC 王牌在客机端不重复登记击败目标/播报；DLC 无尽包沿用既有无尽同步。
 - **友军喷火**：两端各自本地模拟飞行/索敌（位置不同步；伤害只算房主那份）。
 - **组员位置/携带物**各自模拟（命令/交互/伤害/生死/跳伞标志已同步）。
 - 伤害不回滚、无语音、技能解锁状态不同步；协议 v2 不能与 v0.9.1 及更早版本混连。

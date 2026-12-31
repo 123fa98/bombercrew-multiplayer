@@ -1,4 +1,4 @@
-# 自上次实机测试（v1.0.7）以来改了什么（v1.0.8 → v1.5.0）
+# 自上次实机测试（v1.0.7）以来改了什么（v1.0.8 → v1.6.0）
 
 > 依据：`BepInEx/LogOutput.log` 最后一次写入是 **2026-12-19 01:07:48**，日志里加载的是 **v1.0.7**
 > （那次会话验证了：加载/补丁/9 部位钩子/技能钩子、握手连接、`Session received: phase=1`、
@@ -9,7 +9,19 @@
 
 ---
 
-## v1.5.0（本次）：Steam 联机健壮性（参考 BomberCrewMP 的 SteamFlight / Refresh）
+## v1.6.0（本次）：敌机镜像同步（修「投弹时双方视角敌机不同」）+ DLC 支持（USAAF / Secret Weapons）
+
+| 方面 | 改了什么 |
+|---|---|
+| 敌机名单 | 房主每个状态包末尾追加完整敌机名单块（`[0x52][1][count]{uint id, str 机型ID, float lx ly lz, float qx qy qz qw, byte flags}`）；稳定编号按实例分配；机型 ID 取自 `FighterCoordinator.m_fighterTypePrefabsTotal`（含 DLC 追加机型）。`StateSync.VERSION` 仍 5、协议仍 2；旧版客机忽略尾部，新版客机连旧房主自动退回旧软匹配 |
+| 客机镜像 | 新增 `Sync/FighterSync.cs`：按名单用 `GetFighterForId(机型ID)` 实例化同型号傀儡机；关闭 `FighterAI`、自走动力学子类（`FighterDynamicsV2Rocket`）、`FighterRocketLauncher`、`AceFighterInMission`；状态标为 KeepingRange；`LateUpdate` 用帧间速度外推 + 指数平滑写位置/朝向；名单消失的傀儡机播爆炸特效后移除；本地非傀儡敌机 `SetActive(false)` 隐藏并清理本地误登记的王牌目标 |
+| 客机本地刷新压制 | 5 个 Harmony 前缀（仅 `FighterSync.SuppressLocalSpawns`：新版房主名单生效中且客机在线）：`FightersHazardArea.Spawn`、`OutOfBoundsTrigger.Update`、`LauncherSite.Update`、`AceFighterSpawner.Init`、`AceFighterSpawner.DoSpawn` → 客机本地不再生成 / 发射 / 随机王牌 |
+| DLC 战役跟随 | `SessionSync.FindMission` 在 `GameFlow.GetCampaign()` 找不到时，再按 `SaveData.GetLastDLCCampaignSelected()` 对应扩展 → 所有已安装 DLC 的 `GetCampaign()` / `GetGameMode().GetCampaign()` / `GetEndlessGameMode().GetCampaign()` 查找并跟随；命中日志 `DLC mission resolved: ref=… from DLC '…' (add-on campaign)` |
+| 诊断 | F8 客机详细计数新增 `敌机 名单 N · 镜像 N · 新建 N · 移除 N · 本地隐藏 N`（中/英）；`CoopDiag.txt` fighters 行追加名单计数、新增 `dlc` 行（installed / mode / prefix / endless / lastDlcCampaignSelected）；日志打印 `DLC installed: …`、`GameMode: …` |
+| 工程 | `tools/action-audit-inputs.json` +5 补丁目标 +5 反射字段；`tools/VerifyPatches` 字段表 +5；门禁：ActionAudit 192、patch classes 90、CheckPatchParams 90 verified、patch safety 92 methods、field coverage clean |
+| 未实机验证 | 本次未启动游戏；请按 `docs/SMOKE-TEST.md` §0c 实测（敌机镜像 / DLC / 旧房主兼容） |
+
+## v1.5.0：Steam 联机健壮性（参考 BomberCrewMP 的 SteamFlight / Refresh）
 
 - 游戏 build 号写入大厅 `coop_build`，客机进房比对（版本同但 build 不同也拒绝）。
 - 邀请前检查 `SteamUtils.IsOverlayEnabled()`；覆盖层未启用时提示按 Shift+Tab，不再假报已打开邀请窗口；F8 标签三态。

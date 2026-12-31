@@ -1,4 +1,4 @@
-# Bomber Crew 联机 Mod（当前版本 v1.5.0 · 最多 4 人 · 独立视角 · 各操作同步 · Steam 邀请 · 简中/English）
+# Bomber Crew 联机 Mod（当前版本 v1.6.0 · 最多 4 人 · 独立视角 · 各操作同步 · Steam 邀请 · 简中/English · 敌机镜像 + DLC）
 
 > By 123fa98
 
@@ -11,10 +11,10 @@
 > 同步模型/权威口径见 [`docs/SYNC-MODEL.md`](docs/SYNC-MODEL.md)，
 > 动作与通道的完整对照表见 [`docs/SYNC-COVERAGE.md`](docs/SYNC-COVERAGE.md)。
 >
-> **所有联机电脑必须用同一版本的插件**（当前 **1.5.0**，网络协议 v2，与 1.0.0 ~ 1.4.1 兼容；
+> **所有联机电脑必须用同一版本的插件**（当前 **1.6.0**，网络协议 v2，与 1.0.0 ~ 1.5.0 兼容；
 > 与 v0.9.1 及更早版本不能混连，握手会提示"协议版本不一致"）。
 >
-> **全部历史版本（v0.2 ~ v1.5.0，共 64 个安装包）已发布到
+> **全部历史版本（v0.2 ~ v1.6.0，共 65 个安装包）已发布到
 > [GitHub Releases](https://github.com/123fa98/bombercrew-multiplayer/releases)**：
 > 每个版本一个 tag + 一个 `BomberCrew_multiplayer_Mod V<版本>.zip` 附件，Release 正文即该版本的发布说明。
 
@@ -22,12 +22,12 @@
 
 ## 安装（每台电脑都要做）
 
-1. 完全退出游戏；把 `dist/BomberCrew_multiplayer_Mod V1.5.0/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
+1. 完全退出游戏；把 `dist/BomberCrew_multiplayer_Mod V1.6.0/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
    解压到游戏根目录（与 `BomberCrew.exe` 同级），`BepInEx/plugins` 里**只留**
    `BomberCrewMultiplayer.dll`（同名旧名 `BomberCrewDualMouse.dll` 会被编译安装自动清理）。
 2. 启动游戏，`BepInEx/LogOutput.log` 应出现 `Harmony patched NN game methods.`、
    `Hull damage hooks installed on 9 bomber part types.`，且没有 `Patch check: … has NO patch`。
-3. 详细说明见 `dist/BomberCrew_multiplayer_Mod V1.5.0/使用说明.txt`。
+3. 详细说明见 `dist/BomberCrew_multiplayer_Mod V1.6.0/使用说明.txt`。
 
 ## 快速开始
 
@@ -48,7 +48,7 @@
    跟随 Steam 游戏语言（简中→中文，其它→English），Steam 未就绪时跟随 Windows 显示语言。
    想固定语言：改 `BepInEx/config/workbuddy.bombercrew.coop.cfg` 的 `[UI] Language = auto|zh|en`。
 
-## 现在同步了什么（v1.5.0）
+## 现在同步了什么（v1.6.0）
 
 | 类别 | 说明 |
 |---|---|
@@ -56,7 +56,7 @@
 | 驾驶台 | 目标高度、起落架、起飞、桶滚、紧急俯冲、规避高炮、紧急降落、跳伞命令、返航/中止、3× 倍速（按钮+键盘）、慢动作（Ctrl）、站台锁定 |
 | 领航/无线电/炮手/工程师/投弹手 | 所有站台按钮：航线标记、情报、自动标记、喷火支援、炮手技能与弹种、导弹、燃油混合/增压、发动机灭火器（含剩余数量）、燃油左右转移、投弹（挂架状态一致）、弹舱门、拍照、挂架装/卸弹 |
 | 乘员交互（v1.0.9 起） | 修理、灭火、急救、拾取/存放物品、装弹链、手动绞盘、跳伞点、入座、医疗床 —— 按**语义**同步（不是转发点击），对端不依赖面板/选中态 |
-| 机体与敌人 | 机体伤害**房主权威**（敌方火力/高炮/碰撞/火焰只算房主模拟那一份，v1.3.3；对敌机伤害同理只算房主那份，v1.3.10）+ 客机自己弹药的回显（v1.1.2）；引擎/油箱/液压/氧气/电路/起落架/组员损伤；发动机起火/舱内起火房主对账（v1.3.1/v1.3.2）；敌机位置与摧毁（v1.3.6 键匹配需在合理距离内，否则按最近距离）；敌机伤害/血量/锁定按位置认机（v1.3.7）；炮塔瞄准/开火（对端假开火不重复算伤害）；弹仓挂架；目标/敌机伤害双向上报结算；**炸弹/导弹（v1.1.6）只在发起方结算伤害**（对端爆炸/弹道照常显示，不再双倍） |
+| 机体与敌人 | **敌机：房主权威名单镜像（v1.6.0）**——房主每个状态包附带完整敌机名单（稳定编号 / 机型 ID / 相对轰炸机位置 / 朝向）；客机按同型号创建缺失的、带爆炸效果移除房主已击落的、隐藏本地任务脚本生成的幽灵敌机；傀儡机关闭本地 AI 与自走动力学，只跟房主数据走（帧间外推 + 平滑）。旧版房主退回 v1.3.6 键匹配 / 最近距离软同步。**DLC（v1.6.0）**：DLC 追加战役任务可跟随进入（`FindMission` 查 DLC 战役结构）；DLC 机型 / 王牌 / V1·V2 火箭同样走名单镜像；镜像生效时客机本地不再生成敌机（FightersHazardArea / OutOfBoundsTrigger / LauncherSite / AceFighterSpawner 前缀压住）。机体伤害**房主权威**（敌方火力/高炮/碰撞/火焰只算房主模拟那一份，v1.3.3；对敌机伤害同理只算房主那份，v1.3.10）+ 客机自己弹药的回显（v1.1.2）；引擎/油箱/液压/氧气/电路/起落架/组员损伤；发动机起火/舱内起火房主对账（v1.3.1/v1.3.2）；敌机伤害/血量/锁定按位置认机（v1.3.7，位置来自 v1.6.0 名单镜像；旧房主仍走 v1.3.6 键匹配/最近距离）；炮塔瞄准/开火（对端假开火不重复算伤害）；弹仓挂架；目标/敌机伤害双向上报结算；**炸弹/导弹（v1.1.6）只在发起方结算伤害**（对端爆炸/弹道照常显示，不再双倍） |
 | 技能计时器（v0.9.1 起） | 18 个支援技能同步"计时器本身"（绕过冷却/座舱/解锁守卫），含剩余秒数对账、取消、喷火支援副作用去重 |
 | 机库配置 | 升级/装备槽、装备细节/涂装、乘员装备、资金/情报、轰炸机改名；组员管理（v1.1.0）：雇佣、训练/改训第二技能、改名与外观（整只 `Crewman` 的 JSON 同步） |
 | 连续量对账（v1.1.1） | 房主 1Hz 广播油量/泄漏、站台锁定位图、导弹余量/序号；客机拉回；**v1.3.1 追加发动机起火/火势**（客机确定性点火/熄灭）；**v1.3.2 追加火区（FireArea）**（客机镜像、关闭本地火逻辑）；**v1.3.4 追加液压/氧气/电路 不可靠+故障 flags**（随机可靠性计时，由房主权威）；**v1.3.5 追加炮塔弹药/弹链数**（1Hz 对齐 HUD 与换链时机）；**v1.3.8 追加无尽分数/波次结果**（HUD 分数以房主为准） |
@@ -69,6 +69,7 @@
 
 | 版本 | 重点 |
 |---|---|
+| **v1.6.0** | **敌机镜像同步（修「投弹时双方视角敌机不同」）+ DLC 支持**：① 房主状态包尾部追加完整敌机名单（稳定编号 / 机型 ID / 局部位置 / 世界朝向；状态包 VERSION 仍 5、协议仍 v2，旧客机忽略尾部、新客机连旧房主自动退回软同步）；② 客机按名单创建同型号「傀儡机」（DLC 机型 / 王牌 / V1·V2 均可），关闭本地 AI / 自走动力学，`LateUpdate` 按房主数据外推 + 平滑驱动位置与朝向；③ 房主击落 / 离开的敌机客机同步移除（带爆炸特效）；④ 客机本地任务脚本生成的敌机隐藏，镜像生效时客机端 `FightersHazardArea.Spawn` / `OutOfBoundsTrigger.Update` / `LauncherSite.Update` / `AceFighterSpawner.Init/DoSpawn` 被压住（5 个 Harmony 前缀）；⑤ DLC 追加战役（USAAF / Secret Weapons 的 Add-on campaigns 关卡）可跟随：`SessionSync.FindMission` 查 `SaveData.GetLastDLCCampaignSelected()` 对应扩展 + 所有已安装 DLC 的战役结构；⑥ F8 客机新增「敌机 名单/镜像/新建/移除/本地隐藏」计数，`CoopDiag.txt` 增 `dlc` 行与 fighters 名单计数，日志打印 `DLC installed` / `GameMode` / `DLC mission resolved` |
 | **v1.5.0** | **Steam 联机健壮性（参考 BomberCrewMP 的 SteamFlight 做法）+ 多语言界面（简体中文 / English）+ 新文件命名**：**多语言**：F8 右上角 EN/中文 一键切换（保存到 `[UI] Language`），默认 auto 跟随 Steam 游戏语言、其次 Windows 显示语言；F8 全部文字/提示/计数行/错误文案本地化（新增 `Localization.cs`）。**Steam 健壮性**（传输/同步逻辑不变）：① 游戏 build 号写入大厅 `coop_build`，客机进房比对（版本同但 build 不同也拒绝）；② 邀请前检查 `SteamUtils.IsOverlayEnabled()`，覆盖层未启用时提示按 Shift+Tab（F8 标签三态：已就绪 / 覆盖层未启用 / 未就绪）；③ `CreateLobby`/`JoinLobby` 20 秒超时并 `Cancel()`，失败 5 秒后再重试；④ 每秒轮询大厅：房主大厅丢失自动重建、客机发现房主不再是房主时提示「房主已关闭 Steam 房间」；⑤ `+connect_lobby` 同时读进程命令行与 `SteamApps.GetLaunchCommandLine`；⑥ 导出诊断加 `steam` 行；修底部 toast 一直画在窗口外看不到的问题（改画在 F8 卡片正下方）。**命名**：安装包/目录/GitHub 附件统一为 `BomberCrew_multiplayer_Mod V<版本>.zip`（历史附件同步重命名） |
 | **v1.4.1** | **F8 面板继续美化**（纯 UI，不改同步/协议）：状态胶囊（绿/黄/灰圆角色块）、Steam 状态标签 + 场景标签 + 版本号小标签、`By 123fa98` 下加 2px 琥珀强调线、窗口自动贴合内容高度（修 v1.4.0 底部空白）+ 阴影 + 背景上下渐变、分区标题、IP 深色地址框 + 成员圆角条、房主操作改两行布局 |
 | **v1.4.0** | **F8 面板全新界面 + Steam 邀请**：深色圆角主题 / 琥珀主按钮 / 折叠式详细计数；房主「邀请 Steam 好友」→ 好友接受邀请自动加入（SteamNetworkingSockets P2P 直连，NAT 穿透 + 中继；10 秒没连上自动回退房主 IP 的 TCP）；**与 IP/局域网联机共存**（同一房间可同时接 TCP 客机与 Steam 客机；非 Steam 启动时自动禁用 Steam 功能）。新增 `Steam/SteamLobby.cs`、`SteamHost.cs`、`SteamGuest.cs`、`Net/CoopHost.cs`、`CoopGuest.cs`；新增真实 Steam P2P 回环测试 `test/SteamNetTest`（24 断言全过） |
@@ -136,7 +137,7 @@
 - **目标/敌机伤害「两边都上报、双方都结算」**：两边各自模拟的命中都会上报并在双方结算；炮塔对端假开火、炸弹/导弹只由发起方结算伤害（v1.1.6），因此每次开火/投弹/导弹只算一次；两边结果一致。
 - **机体伤害口径（v1.3.3）**：房主权威 —— 敌方火力/高炮/碰撞/火焰按房主的模拟结算一份；客机只上传自己炸弹/导弹造成的机体伤害（这些只在发起方结算）。只在客机模拟里发生的敌方攻击不再计入（敌机位置以房主为准）。
 - **组员位置/携带物**仍是各自模拟（命令、交互、伤害已同步）；没有强制拉回（强拉会瞬移）。
-- 敌机按翼/序号软匹配；伤害不回滚；无语音；技能解锁状态不同步（计时器照样同步）。
+- 敌机以房主名单精确镜像（v1.6.0；连旧版房主时退回按翼/序号/最近距离软匹配）；DLC 王牌在客机端只镜像飞机本身（不重复登记击败目标/播报）；DLC 无尽包沿用既有无尽同步；伤害不回滚；无语音；技能解锁状态不同步（计时器照样同步）。
 - 暂停以本地 view-only 为准（`PauseFix` 守护，不会冻住没菜单的游戏）。
 - 协议 v2：不能与 v0.9.1 及更早版本混连。
 
@@ -148,7 +149,7 @@ BomberCrewMultiplayer/
   Net/NetIo.cs            报文头/读写工具/PROTOCOL_VERSION
   Net/NetHost.cs          房主：3 客机连接、广播/定向/排除转发、心跳超时
   Net/NetGuest.cs         客机：连接、收发线程、最新状态/会话槽位
-  Sync/SessionSync.cs     会话快照（phase/mode/slot/saveJson/missionRef + reload）与跟随状态机
+  Sync/SessionSync.cs     会话快照（phase/mode/slot/saveJson/missionRef + reload）与跟随状态机；v1.6.0 FindMission 含 DLC 追加战役
   Sync/SessionHooks.cs    客机流程拦截（LoadGame/GoToMission/StartNewGame/ToDebrief/ReturnToMainMenu…）+ 房主结算钩子
   Sync/ActionSync.cs      站台语义动作（KIND 2–14、20–34、36、37）
   Sync/InteractionSync.cs 乘员交互语义通道（KIND 35）+ 重试队列
@@ -159,7 +160,8 @@ BomberCrewMultiplayer/
   Sync/ConfigSync.cs      机库配置（KIND 15–19）+ 组员管理（50–52）+ 命名（53）
   Sync/PeriodicSync.cs    房主 1Hz 对账（KIND 38：油量/站台锁定/导弹）
   Sync/OrdnanceSync.cs    对端重放的炸弹/导弹只保留表现、不重复结算伤害（v1.1.6）
-  Sync/StateSync.cs       10Hz 世界状态（位姿/控制/组员/敌机）+ 相机修正
+  Sync/StateSync.cs       10Hz 世界状态（位姿/控制/组员/旧敌机段）+ 相机修正
+  Sync/FighterSync.cs     v1.6.0 房主敌机名单块 / 客机镜像傀儡机 / 本地敌机刷新压制（5 个 Harmony 前缀）
   Sync/PauseFix.cs        ESC view-only 暂停菜单与守护
   Sync/CommandSync.cs     指令路由、点击捕获与重放
   ClickRouter.cs / DispatchState.cs / Patches.cs   点击路由与光标补丁
@@ -207,13 +209,13 @@ python tools/verify-all.py                            # 一键跑全部门禁（
 python tools/pack.py
 ```
 
-当前结果（v1.5.0）：构建 0 错误 / 0 警告；ActionAudit **182 verified / 0 failures**；
-VerifyPatches **ALL PATCH TARGETS VERIFIED**；`check-patch-coverage.py` **ALL PATCH CLASSES COVERED（85/85）**；
-`check-kinds.py` **KIND SPACE CLEAN（53 常量无冲突/无未路由）**；`check-following.py` **FOLLOW GUARD CLEAN**；`check-fields.py` **FIELD COVERAGE CLEAN**；`check-patch-safety.py` **PATCH SAFETY CLEAN**；`CheckPatchParams` **85 verified / 0 bad**；`check-docs.py` **DOCS CONSISTENT**；`check-artifacts.py` **ARTIFACTS CONSISTENT**；传输层自动化测试 `test/NetTest` **84 passed / 0 failed**。
+当前结果（v1.6.0）：构建 0 错误 / 0 警告；ActionAudit **192 verified / 0 failures**；
+VerifyPatches **ALL PATCH TARGETS VERIFIED**；`check-patch-coverage.py` **ALL PATCH CLASSES COVERED（90 个补丁类全覆盖）**；
+`check-kinds.py` **KIND SPACE CLEAN（53 常量无冲突/无未路由）**；`check-following.py` **FOLLOW GUARD CLEAN**；`check-fields.py` **FIELD COVERAGE CLEAN**；`check-patch-safety.py` **PATCH SAFETY CLEAN**；`CheckPatchParams` **90 verified / 0 bad / 0 skipped**；`check-docs.py` **DOCS CONSISTENT**；`check-artifacts.py` **ARTIFACTS CONSISTENT**；传输层自动化测试 `test/NetTest` **84 passed / 0 failed**。
 
 ## 发布到 GitHub Releases
 
-- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.5.0.md`
+- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.6.0.md`
 - **全部历史版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release_all.py`
   （枚举 `dist/BomberCrew_multiplayer_Mod V*.zip`，按版本号从旧到新建 tag + Release + 附件 `BomberCrew_multiplayer_Mod V<版本>.zip`；
   Release 正文取 `docs/release-notes/v<版本>.md`，末尾自动附安装包大小/SHA-256；**幂等**，已一致则跳过；

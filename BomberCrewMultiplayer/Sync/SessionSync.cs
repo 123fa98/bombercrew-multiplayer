@@ -1043,16 +1043,108 @@ namespace Coop
             {
                 if (string.IsNullOrEmpty(missionRef)) return null;
                 var cs = Singleton<GameFlow>.Instance.GetCampaign();
-                if (cs != null)
+                var found = FindMissionIn(cs, missionRef);
+                if (found != null) return found;
+
+                // v1.6.0: DLC add-on campaigns (USAAF / Secret Weapons) are NOT part of the
+                // current GameMode's campaign. They are separate DLCExpansionCampaign assets
+                // (asset "CAMPAIGN_<bundle>" inside the DLC bundle) shown as extra tabs in the
+                // airbase briefing screen. The host can start a mission from one of them
+                // while still using the standard GameMode/save prefix, so the old lookup in
+                // GetCampaign() never found it on the guest -> the guest stayed in the airbase
+                // while the host flew the DLC mission.
+                // Prefer the expansion the host last selected in the briefing screen (that
+                // choice is saved in the shared save JSON), then try every installed DLC.
+                string preferred = "";
+                try { preferred = Singleton<SaveDataContainer>.Instance.Get().GetLastDLCCampaignSelected() ?? ""; } catch { }
+                var dlc = Singleton<DLCManager>.Instance;
+                var installed = dlc != null ? dlc.GetCurrentInstalledDLCs() : null;
+                if (installed == null) return null;
+                if (!string.IsNullOrEmpty(preferred))
                 {
-                    var all = cs.GetAllMissions();
-                    for (int i = 0; i < all.Length; i++)
-                        if (all[i].m_missionReferenceName == missionRef)
-                            return all[i];
+                    var ex = LoadExpansion(dlc, installed, preferred);
+                    found = FindMissionInExpansion(ex, missionRef);
+                    if (found != null) { LogDlcMission(missionRef, preferred); return found; }
                 }
+                for (int i = 0; i < installed.Count; i++)
+                {
+                    string name = installed[i];
+                    if (name == preferred) continue;
+                    var ex = LoadExpansion(dlc, installed, name);
+                    found = FindMissionInExpansion(ex, missionRef);
+                    if (found != null) { LogDlcMission(missionRef, name); return found; }
+                }
+            }
+            catch (Exception e) { CoopPlugin.Log.LogWarning("FindMission failed: " + e.Message); }
+            return null;
+        }
+
+        private static CampaignStructure.CampaignMission FindMissionIn(CampaignStructure cs, string missionRef)
+        {
+            try
+            {
+                if (cs == null) return null;
+                var all = cs.GetAllMissions();
+                if (all == null) return null;
+                for (int i = 0; i < all.Length; i++)
+                    if (all[i] != null && all[i].m_missionReferenceName == missionRef) return all[i];
             }
             catch { }
             return null;
+        }
+
+        private static DLCExpansionCampaign LoadExpansion(DLCManager dlc, List<string> installed, string bundleName)
+        {
+            try
+            {
+                if (dlc == null || installed == null || string.IsNullOrEmpty(bundleName)) return null;
+                if (!installed.Contains(bundleName)) return null;
+                return dlc.LoadAssetFromBundle<DLCExpansionCampaign>(bundleName, "CAMPAIGN_" + bundleName);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>A DLC expansion carries up to three campaign structures: the add-on
+        /// campaign itself, plus (for DLC GameModes) the campaign of its standard /
+        /// endless GameMode. Search all of them.</summary>
+        private static CampaignStructure.CampaignMission FindMissionInExpansion(DLCExpansionCampaign ex, string missionRef)
+        {
+            if (ex == null) return null;
+            try
+            {
+                var m = FindMissionIn(ex.GetCampaign(), missionRef);
+                if (m != null) return m;
+            }
+            catch { }
+            try
+            {
+                var gm = ex.GetGameMode();
+                var m = gm != null ? FindMissionIn(gm.GetCampaign(), missionRef) : null;
+                if (m != null) return m;
+            }
+            catch { }
+            try
+            {
+                var em = ex.GetEndlessGameMode();
+                var m = em != null ? FindMissionIn(em.GetCampaign(), missionRef) : null;
+                if (m != null) return m;
+            }
+            catch { }
+            return null;
+        }
+
+        private static string _lastDlcMissionLog = "";
+
+        private static void LogDlcMission(string missionRef, string bundleName)
+        {
+            try
+            {
+                string key = missionRef + "@" + bundleName;
+                if (key == _lastDlcMissionLog) return;
+                _lastDlcMissionLog = key;
+                CoopPlugin.Log.LogInfo("DLC mission resolved: ref=" + missionRef + " from DLC '" + bundleName + "' (add-on campaign)");
+            }
+            catch { }
         }
     }
 }

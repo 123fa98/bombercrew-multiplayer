@@ -1,4 +1,4 @@
-# 两机实机回归清单（当前插件 v1.5.0）
+# 两机实机回归清单（当前插件 v1.6.0）
 
 > 用途：两台电脑都装 **v1.5.0**（`BepInEx/plugins` 里只留 `BomberCrewMultiplayer.dll`），按下面顺序跑一遍。
 > 每项都写清「怎么操作 → 看什么（画面 / F8 计数 / 日志）→ 期望结果」。发现问题时把
@@ -58,6 +58,9 @@
 | DLC 战役 / DLC 无尽（v1.2.3） | 房主选 DLC 扩展战役或 DLC 无尽包 → 客机日志 `GameMode synced: prefix=<DLC前缀> (<模式名>)`（无尽另有 `Endless variant synced`）；两边机库/战役界面属同一扩展、同一存档、同一关；客机没装该 DLC 时日志 `GameMode for save prefix … not found on guest` 且不崩 |
 | 无尽模式选包（v1.2.2） | 房主选非默认包（DLC 扩展）→ 客机日志 `Session received: phase=1 mode=1 slot=0 variant=<包名>` → `Endless variant synced: <包名>`；两边预设配装一致、开始后进同一关；房主中途换包 → 客机 `Airbase reload requested by host (… variant=…)` 重载 |
 | 客机任务结束 | 客机日志 `Guest blocked from ToDebrief (host-driven).`；不自己弹结算界面 |
+
+| **敌机镜像（v1.6.0）** | 投弹 / 战斗全程：两端敌机数量 / 型号 / 位置 / 朝向一致；房主击落 → 客机同刻带爆炸移除同一架；客机 F8 `敌机 名单/镜像/新建/移除/本地隐藏` 与 `CoopDiag.txt fighters … roster:` 对照；客机无幽灵敌机；连旧版房主自动退回旧软匹配 |
+| **DLC 追加战役（v1.6.0）** | 房主在简报页 DLC 标签（USAAF / Secret Weapons）选关开始 → 客机跟随进同一关（日志 `DLC mission resolved: … (add-on campaign)`）；DLC 王牌 / V1·V2 火箭两端同位置出现、同刻消失；客机本地不另发火箭 / 不本地触发 `V2_ESCAPED` |
 
 ## 3. 任务内：操作同步（v0.5~v1.0.9）
 

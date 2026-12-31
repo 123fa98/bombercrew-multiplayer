@@ -952,6 +952,51 @@
    ],
    "patchClass": "P_BombBay_SetBombLoadType",
    "prefix": ""
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 620,
+   "cls": "FightersHazardArea",
+   "method": "Spawn",
+   "sig": [],
+   "patchClass": "P_FightersHazardArea_Spawn",
+   "prefix": ""
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 627,
+   "cls": "OutOfBoundsTrigger",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_OutOfBoundsTrigger_Update",
+   "prefix": ""
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 634,
+   "cls": "LauncherSite",
+   "method": "Update",
+   "sig": [],
+   "patchClass": "P_LauncherSite_Update",
+   "prefix": ""
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 641,
+   "cls": "AceFighterSpawner",
+   "method": "Init",
+   "sig": [],
+   "patchClass": "P_AceFighterSpawner_Init",
+   "prefix": ""
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 648,
+   "cls": "AceFighterSpawner",
+   "method": "DoSpawn",
+   "sig": [],
+   "patchClass": "P_AceFighterSpawner_DoSpawn",
+   "prefix": ""
   }
  ],
  "fields": [
@@ -1404,6 +1449,36 @@
    "line": 0,
    "cls": "FriendlyBoat",
    "field": "m_startingHealth"
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 203,
+   "cls": "FighterCoordinator",
+   "field": "m_fighterTypePrefabsTotal"
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 386,
+   "cls": "FighterAI",
+   "field": "m_currentState"
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 464,
+   "cls": "FighterPlane",
+   "field": "m_explodeEffect"
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 563,
+   "cls": "AceFighterInMission",
+   "field": "m_defeatObjective"
+  },
+  {
+   "file": "FighterSync.cs",
+   "line": 564,
+   "cls": "AceFighterInMission",
+   "field": "m_isDestroyed"
   }
  ],
  "methods": [
