@@ -1,4 +1,4 @@
-# Bomber Crew 联机 Mod（当前版本 v1.4.1 · 最多 4 人 · 独立视角 · 各操作同步 · Steam 邀请）
+# Bomber Crew 联机 Mod（当前版本 v1.5.0 · 最多 4 人 · 独立视角 · 各操作同步 · Steam 邀请 · 简中/English）
 
 > By 123fa98
 
@@ -11,23 +11,23 @@
 > 同步模型/权威口径见 [`docs/SYNC-MODEL.md`](docs/SYNC-MODEL.md)，
 > 动作与通道的完整对照表见 [`docs/SYNC-COVERAGE.md`](docs/SYNC-COVERAGE.md)。
 >
-> **所有联机电脑必须用同一版本的插件**（当前 **1.4.1**，网络协议 v2，与 1.0.0 ~ 1.3.23 兼容；
+> **所有联机电脑必须用同一版本的插件**（当前 **1.5.0**，网络协议 v2，与 1.0.0 ~ 1.4.1 兼容；
 > 与 v0.9.1 及更早版本不能混连，握手会提示"协议版本不一致"）。
 >
-> **全部历史版本（v0.2 ~ v1.4.1，共 63 个安装包）已发布到
+> **全部历史版本（v0.2 ~ v1.5.0，共 64 个安装包）已发布到
 > [GitHub Releases](https://github.com/123fa98/bombercrew-multiplayer/releases)**：
-> 每个版本一个 tag + 一个 `BomberCrewCoop_v<版本>.zip` 附件，Release 正文即该版本的发布说明。
+> 每个版本一个 tag + 一个 `BomberCrew_multiplayer_Mod V<版本>.zip` 附件，Release 正文即该版本的发布说明。
 
 ---
 
 ## 安装（每台电脑都要做）
 
-1. 完全退出游戏；把 `dist/BomberCrew联机Mod_v1.4.1/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
+1. 完全退出游戏；把 `dist/BomberCrew_multiplayer_Mod V1.5.0/BepInEx`、`winhttp.dll`、`doorstop_config.ini`
    解压到游戏根目录（与 `BomberCrew.exe` 同级），`BepInEx/plugins` 里**只留**
    `BomberCrewMultiplayer.dll`（同名旧名 `BomberCrewDualMouse.dll` 会被编译安装自动清理）。
 2. 启动游戏，`BepInEx/LogOutput.log` 应出现 `Harmony patched NN game methods.`、
    `Hull damage hooks installed on 9 bomber part types.`，且没有 `Patch check: … has NO patch`。
-3. 详细说明见 `dist/BomberCrew联机Mod_v1.4.1/使用说明.txt`。
+3. 详细说明见 `dist/BomberCrew_multiplayer_Mod V1.5.0/使用说明.txt`。
 
 ## 快速开始
 
@@ -36,14 +36,19 @@
    **或者用 Steam 邀请**（需从 Steam 启动游戏）：房主点【邀请 Steam 好友】→ 好友在 Steam 里接受邀请 →
    游戏自动启动/自动加入，走 Steam P2P 直连（不需要 VPN / 端口映射）。两种方式**可以混用**：
    同一个房间既能接 IP 客机也能接 Steam 客机；Steam P2P 10 秒没连上会自动回退到房主 IP（TCP）。
+   邀请需要 **Steam 覆盖层**（Shift+Tab 可启用）；未启用时 F8 面板会显示「Steam 覆盖层未启用」并提示，不会假报已打开邀请窗口。
+   双方游戏 build 不同也会在进房时被拒绝（v1.5.0）。
 3. 房主选存档 → 所有人进同一个机库 → **只有房主能开始任务**。
 4. 进任务后：各自看自己的视角、点自己的鼠标/组员；所有操作会同步到其他所有人。
 5. 房主 F8【强制同步】：一键把权威状态打包推给所有客机（兜底）。任务中推全量任务状态；机库会让客机按房主存档重载机库；主菜单会让客机跟随回主菜单。
 6. ESC = 本地查看界面（不暂停仿真）；再按 ESC 关闭，不影响别人。客机退出用 F8【断开连接】。
 7. F8 面板：默认只显示连接/成员信息，**点「▸ 展开详细计数」**才展开全部计数行；
    「导出诊断」始终在折叠行右侧。右上角 `×` 或再按 F8 关闭面板。
+8. **多语言**（v1.5.0）：F8 面板右上角点 `EN` / `中文` 一键切换界面语言（立即生效并保存）；默认 `auto` ——
+   跟随 Steam 游戏语言（简中→中文，其它→English），Steam 未就绪时跟随 Windows 显示语言。
+   想固定语言：改 `BepInEx/config/workbuddy.bombercrew.coop.cfg` 的 `[UI] Language = auto|zh|en`。
 
-## 现在同步了什么（v1.4.1）
+## 现在同步了什么（v1.5.0）
 
 | 类别 | 说明 |
 |---|---|
@@ -64,6 +69,7 @@
 
 | 版本 | 重点 |
 |---|---|
+| **v1.5.0** | **Steam 联机健壮性（参考 BomberCrewMP 的 SteamFlight 做法）+ 多语言界面（简体中文 / English）+ 新文件命名**：**多语言**：F8 右上角 EN/中文 一键切换（保存到 `[UI] Language`），默认 auto 跟随 Steam 游戏语言、其次 Windows 显示语言；F8 全部文字/提示/计数行/错误文案本地化（新增 `Localization.cs`）。**Steam 健壮性**（传输/同步逻辑不变）：① 游戏 build 号写入大厅 `coop_build`，客机进房比对（版本同但 build 不同也拒绝）；② 邀请前检查 `SteamUtils.IsOverlayEnabled()`，覆盖层未启用时提示按 Shift+Tab（F8 标签三态：已就绪 / 覆盖层未启用 / 未就绪）；③ `CreateLobby`/`JoinLobby` 20 秒超时并 `Cancel()`，失败 5 秒后再重试；④ 每秒轮询大厅：房主大厅丢失自动重建、客机发现房主不再是房主时提示「房主已关闭 Steam 房间」；⑤ `+connect_lobby` 同时读进程命令行与 `SteamApps.GetLaunchCommandLine`；⑥ 导出诊断加 `steam` 行；修底部 toast 一直画在窗口外看不到的问题（改画在 F8 卡片正下方）。**命名**：安装包/目录/GitHub 附件统一为 `BomberCrew_multiplayer_Mod V<版本>.zip`（历史附件同步重命名） |
 | **v1.4.1** | **F8 面板继续美化**（纯 UI，不改同步/协议）：状态胶囊（绿/黄/灰圆角色块）、Steam 状态标签 + 场景标签 + 版本号小标签、`By 123fa98` 下加 2px 琥珀强调线、窗口自动贴合内容高度（修 v1.4.0 底部空白）+ 阴影 + 背景上下渐变、分区标题、IP 深色地址框 + 成员圆角条、房主操作改两行布局 |
 | **v1.4.0** | **F8 面板全新界面 + Steam 邀请**：深色圆角主题 / 琥珀主按钮 / 折叠式详细计数；房主「邀请 Steam 好友」→ 好友接受邀请自动加入（SteamNetworkingSockets P2P 直连，NAT 穿透 + 中继；10 秒没连上自动回退房主 IP 的 TCP）；**与 IP/局域网联机共存**（同一房间可同时接 TCP 客机与 Steam 客机；非 Steam 启动时自动禁用 Steam 功能）。新增 `Steam/SteamLobby.cs`、`SteamHost.cs`、`SteamGuest.cs`、`Net/CoopHost.cs`、`CoopGuest.cs`；新增真实 Steam P2P 回环测试 `test/SteamNetTest`（24 断言全过） |
 | **v1.3.23** | **工程/诊断修复**：① 构建可复现（不再把 git commit 嵌进 DLL 版本串 → 提交后重建字节一致，`verify-all` 的交付物一致性门禁不再漂）；② F8 导出诊断的日志尾改为 `FileShare.ReadWrite` 读取，修复 `Sharing violation`（以前导出的 CoopDiag 日志尾永远是空的）；③ `NetHost` 接受连接线程不再直接写会话快照（改走发送队列），慢链路入房不拖慢其他人连接 |
@@ -171,7 +177,7 @@ tools/
   check-patch-safety.py   补丁异常安全：87 个 Prefix/Postfix/Finalizer 必须自带 try/catch（或其调用链有 try/catch / 纯赋值），异常不能漏进游戏方法
   verify-all.py           一键跑全部门禁（构建+审计+覆盖率+指令号+测试）
   NetTest/                传输层+编解码自动化测试（真实 NetIo/NetHost/NetGuest 源码，17 组 84 断言）
-  pack.py / release.py    打包到 dist/BomberCrew联机Mod_v<版本>.zip / 发布当前版本到 GitHub Releases
+  pack.py / release.py    打包到 dist/BomberCrew_multiplayer_Mod V<版本>.zip / 发布当前版本到 GitHub Releases
   release_all.py          批量发布 dist 下全部历史版本到 GitHub Releases（幂等：已一致则跳过）
 docs/
   SYNC-COVERAGE.md        当前动作/通道覆盖表
@@ -199,15 +205,15 @@ python tools/verify-all.py                            # 一键跑全部门禁（
 python tools/pack.py
 ```
 
-当前结果（v1.4.1）：构建 0 错误 / 0 警告；ActionAudit **182 verified / 0 failures**；
+当前结果（v1.5.0）：构建 0 错误 / 0 警告；ActionAudit **182 verified / 0 failures**；
 VerifyPatches **ALL PATCH TARGETS VERIFIED**；`check-patch-coverage.py` **ALL PATCH CLASSES COVERED（85/85）**；
 `check-kinds.py` **KIND SPACE CLEAN（53 常量无冲突/无未路由）**；`check-following.py` **FOLLOW GUARD CLEAN**；`check-fields.py` **FIELD COVERAGE CLEAN**；`check-patch-safety.py` **PATCH SAFETY CLEAN**；`CheckPatchParams` **85 verified / 0 bad**；`check-docs.py` **DOCS CONSISTENT**；`check-artifacts.py` **ARTIFACTS CONSISTENT**；传输层自动化测试 `test/NetTest` **84 passed / 0 failed**。
 
 ## 发布到 GitHub Releases
 
-- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.4.1.md`
+- **当前版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release.py --notes-file docs\release-notes\v1.5.0.md`
 - **全部历史版本**：`$env:GITHUB_TOKEN='github_pat_xxx'; python tools\release_all.py`
-  （枚举 `dist/BomberCrew联机Mod_v*.zip`，按版本号从旧到新建 tag + Release + 附件 `BomberCrewCoop_v<版本>.zip`；
+  （枚举 `dist/BomberCrew_multiplayer_Mod V*.zip`，按版本号从旧到新建 tag + Release + 附件 `BomberCrew_multiplayer_Mod V<版本>.zip`；
   Release 正文取 `docs/release-notes/v<版本>.md`，末尾自动附安装包大小/SHA-256；**幂等**，已一致则跳过；
   `--dry-run` 只列计划，`--only` / `--from` / `--to` 可筛选版本）
 - **没有本地 token 时**：把 `dist/*.zip` 推到 `release-assets` 分支（= main + `dist/*.zip`），

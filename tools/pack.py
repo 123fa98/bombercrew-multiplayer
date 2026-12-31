@@ -1,4 +1,4 @@
-"""把 dist/BomberCrew联机Mod_v<版本>/ 重新打包成同名 zip。
+"""把 dist/BomberCrew_multiplayer_Mod V<版本>/ 重新打包成同名 zip。
 
 版本号从 BomberCrewMultiplayer.csproj 的 <Version> 读，保证和插件一致。
 用法： python tools/pack.py
@@ -28,7 +28,8 @@ def read_version():
 
 def main():
     version = read_version()
-    name = "BomberCrew\u8054\u673aMod_v" + version  # BomberCrew联机Mod_vX
+    # v1.5.0: file naming format changed to "BomberCrew_multiplayer_Mod V<version>"
+    name = "BomberCrew_multiplayer_Mod V" + version
     src = os.path.join(ROOT, "dist", name)
     out = os.path.join(ROOT, "dist", name + ".zip")
 

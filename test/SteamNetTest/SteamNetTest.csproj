@@ -16,11 +16,13 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="..\Stubs.cs" Link="Stubs.cs" />
+    <Compile Include="..\..\BomberCrewMultiplayer\Localization.cs" Link="Localization.cs" />
     <Compile Include="..\..\BomberCrewMultiplayer\Net\NetIo.cs" Link="NetIo.cs" />
     <Compile Include="..\..\BomberCrewMultiplayer\Net\NetHost.cs" Link="NetHost.cs" />
     <Compile Include="..\..\BomberCrewMultiplayer\Net\NetGuest.cs" Link="NetGuest.cs" />
     <Compile Include="..\..\BomberCrewMultiplayer\Steam\SteamHost.cs" Link="SteamHost.cs" />
     <Compile Include="..\..\BomberCrewMultiplayer\Steam\SteamGuest.cs" Link="SteamGuest.cs" />
+    <Compile Include="..\..\BomberCrewMultiplayer\Steam\SteamLaunchArgs.cs" Link="SteamLaunchArgs.cs" />
   </ItemGroup>
 
   <ItemGroup>

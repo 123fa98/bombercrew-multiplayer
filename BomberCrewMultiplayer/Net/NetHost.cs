@@ -212,7 +212,7 @@ namespace Coop.Net
                     {
                         var s = tcp.GetStream();
                         byte[] bye = NetIo.Build(NetIo.MSG_BYE,
-                            Encoding.UTF8.GetBytes("房间已满（最多 " + (MaxClients + 1) + " 人）"));
+                            Encoding.UTF8.GetBytes(Loc.F("房间已满（最多 {0} 人）", MaxClients + 1)));
                         s.Write(bye, 0, bye.Length);
                         s.Flush();
                     }
@@ -317,7 +317,7 @@ namespace Coop.Net
                         try
                         {
                             byte[] bye = NetIo.Build(NetIo.MSG_BYE,
-                                Encoding.UTF8.GetBytes("协议版本不一致，请双方更新到同一版本"));
+                                Encoding.UTF8.GetBytes(Loc.T("协议版本不一致，请双方更新到同一版本")));
                             lock (client.SendLock) { s.Write(bye, 0, bye.Length); s.Flush(); }
                         }
                         catch { }
@@ -370,7 +370,7 @@ namespace Coop.Net
             {
                 result[i].Id = snapshot[i].Id;
                 result[i].Name = string.IsNullOrEmpty(snapshot[i].Name)
-                    ? "玩家" + snapshot[i].Id : snapshot[i].Name;
+                    ? Loc.F("玩家{0}", snapshot[i].Id) : snapshot[i].Name;
                 result[i].EndPoint = snapshot[i].EndPoint;
             }
             return result;

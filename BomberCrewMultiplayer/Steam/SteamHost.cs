@@ -159,7 +159,7 @@ namespace Coop.Steam
                         // period so the message is actually delivered.
                         CoopPlugin.Log.LogWarning("Steam guest rejected: room full (" + MaxPeers + " guests)");
                         SendFrameByConn(r.m_hConn, NetIo.Build(NetIo.MSG_BYE,
-                            Encoding.UTF8.GetBytes("房间已满（最多 " + (MaxPeers + 1) + " 人）")));
+                            Encoding.UTF8.GetBytes(Loc.F("房间已满（最多 {0} 人）", MaxPeers + 1))));
                         _reject.Add(new RejectEntry { Conn = r.m_hConn, CloseAt = Environment.TickCount + 1500 });
                         return;
                     }
@@ -277,7 +277,7 @@ namespace Coop.Steam
                 if (payload.Length >= 1 && payload[0] != NetIo.PROTOCOL_VERSION)
                 {
                     SendFrame(peer, NetIo.Build(NetIo.MSG_BYE,
-                        Encoding.UTF8.GetBytes("协议版本不一致，请双方更新到同一版本")));
+                            Encoding.UTF8.GetBytes(Loc.T("协议版本不一致，请双方更新到同一版本"))));
                     RemovePeer(peer);
                     return;
                 }
@@ -396,7 +396,7 @@ namespace Coop.Steam
             {
                 result[i].Id = _peers[i].Id;
                 result[i].Name = string.IsNullOrEmpty(_peers[i].Name)
-                    ? ("Steam玩家" + (_peers[i].Id - IdBase + 1)) : _peers[i].Name;
+                    ? Loc.F("Steam玩家{0}", _peers[i].Id - IdBase + 1) : _peers[i].Name;
                 result[i].EndPoint = _peers[i].EndPoint;
             }
             return result;

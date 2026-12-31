@@ -8,8 +8,8 @@ Checks:
   * CoopPlugin.PluginVersion -> V; csproj <Version> == V
   * bin/Release/BomberCrewMultiplayer.dll exists and contains the UTF-16 version string
   * installed plugin DLL (game folder) has the same SHA-256 as the built DLL
-  * dist/BomberCrew联机Mod_vV/BepInEx/plugins/BomberCrewMultiplayer.dll same SHA-256
-  * dist/BomberCrew联机Mod_vV.zip exists; its DLL entry has the same SHA-256;
+ * dist/BomberCrew_multiplayer_Mod VV/BepInEx/plugins/BomberCrewMultiplayer.dll same SHA-256
+ * dist/BomberCrew_multiplayer_Mod VV.zip exists; its DLL entry has the same SHA-256;
     its 使用说明.txt mentions V and its header carries V
   * dist/.../使用说明.txt mentions V
   * docs/release-notes/vV.md exists; README.md carries "当前版本 vV"
@@ -113,7 +113,7 @@ def main():
             good('install: no stale BomberCrewDualMouse.dll in plugins')
 
     # 4. dist folder + zip
-    dist_name = 'BomberCrew联机Mod_v%s' % ver
+    dist_name = 'BomberCrew_multiplayer_Mod V%s' % ver
     dist_dir = os.path.join(ROOT, 'dist', dist_name)
     dist_dll = os.path.join(dist_dir, 'BepInEx', 'plugins', 'BomberCrewMultiplayer.dll')
     usage = os.path.join(dist_dir, '使用说明.txt')

@@ -1,0 +1,167 @@
+BOMBER CREW CO-OP - ONE BOMBER (UP TO 4 PLAYERS)
+Version 1.4.1 - by 123fa98
+
+
+DESCRIPTION
+
+Bomber Crew Co-op is a free, fan-made multiplayer mod that lets up to four players crew the same bomber together in Bomber Crew.
+
+Each player runs their own copy of the game on their own PC. There is no split-screen and no passing the mouse around: every player has an independent camera and controls, and can select crew members and operate stations at the same time. One player hosts, up to three friends join, and everyone shares the same aircraft, the same missions and the same consequences.
+
+The host owns the campaign flow and the authoritative game state. The host chooses the save, starts missions and advances the campaign, while crew actions, combat, damage, objectives and hangar changes are synchronized across the room.
+
+Bomber Crew Co-op is a cooperative PvE experience, not a PvP mode. It is an unofficial community project and is not affiliated with Runner Duck or Curve Games.
+
+
+INSTALLATION
+
+1. Completely exit Bomber Crew on every PC that will play. Make sure BomberCrew.exe is not still running in Task Manager.
+
+2. Download the main archive and extract ALL of its contents into the Bomber Crew installation folder - the folder that contains BomberCrew.exe. For a typical Steam installation this is something like:
+   Steam\steamapps\common\BomberCrew
+
+3. Confirm the resulting folder layout looks like this:
+
+   BomberCrew\
+     BomberCrew.exe
+     winhttp.dll
+     doorstop_config.ini
+     BepInEx\
+       core\...
+       plugins\BomberCrewMultiplayer.dll
+
+   The download already includes BepInEx 5 (x64) and the plugin. You do not need to download BepInEx separately.
+
+   Important: do not copy only BomberCrewMultiplayer.dll into BepInEx\plugins. The bundled winhttp.dll and doorstop_config.ini must be in the game root next to BomberCrew.exe, otherwise BepInEx will not start and the mod will not load.
+
+4. Launch the game and press F8. If the co-op panel opens, the mod is installed. You can also check BepInEx\LogOutput.log for the plugin loaded message.
+
+5. Install the same version on every player's PC. To update, exit the game and replace the files from the new archive on all PCs together. To uninstall, delete BepInEx\plugins\BomberCrewMultiplayer.dll (only remove the bundled BepInEx files as well if you do not use BepInEx for other mods).
+
+
+HOW TO PLAY
+
+1. Everyone launches Bomber Crew and presses F8 to open the co-op panel. The panel can be dragged; the X in its top-right corner or F8 closes it.
+
+2. Host: click Create Room (I'm Host). The room supports up to 4 players total: 1 host and up to 3 guests. The panel lists the host's IPv4 addresses with Copy buttons.
+
+3. Guests join using either method:
+
+   Steam invite
+   - Launch the game through Steam with the Steam overlay enabled on both PCs.
+   - The host creates a room, clicks Invite Steam Friends, and sends the invite from the Steam overlay.
+   - The guest accepts the invite in Steam. If the game is already running it joins automatically; if it is not running, Steam launches it and it joins automatically.
+   - Connections use Steam P2P with NAT traversal and Steam relay. If Steam P2P has not connected within 10 seconds, the guest automatically falls back to the host's IP over TCP.
+
+   Direct IP
+   - The guest enters the host's IP address in the IP field and clicks Connect.
+   - On the same LAN, use the host's local IPv4 address shown in the room.
+   - Over the internet, both players need a reachable route to the host, such as a virtual LAN like Radmin VPN or Hamachi, or TCP port 27015 forwarded and allowed through the host's firewall. The default listen port is TCP 27015.
+   - The panel remembers the last address used for quick reconnecting.
+
+   Steam guests and IP guests can be mixed in the same room. If the room is full or the mod versions do not match, the new connection is rejected with an error.
+
+4. The host selects a save and loads it. All guests automatically enter the same hangar and follow the host. Only the host can start a mission. Players who join a session that is already in progress receive the current save, hangar or mission state without interrupting the players already flying.
+
+5. During a mission, each player looks around with their own camera and clicks with their own mouse. Select your crew member and operate your stations as usual - repairs, firefighting, gunnery, bombing, navigation and everything else can happen at the same time and is shared with the crew.
+
+6. Pressing ESC opens your local view-only menu. It does not pause the game for the other players; press ESC again to close it. Guests leave with F8 > Disconnect. The host can use Force Sync if a client has drifted out of sync.
+
+
+F8 PANEL BUTTON REFERENCE
+
+The in-game F8 panel and the bundled quick-start notes are currently in Simplified Chinese. The English instructions on this page cover installation and play. Here is what each panel label means:
+
+   创建房间（我当房主）  = Create Room (I'm Host)
+   加入别人的房间        = Join Another Room (enter the host's IP below)
+   连接                  = Connect
+   上次联机：<IP>        = Last session: <IP> (click to reconnect)
+   邀请 Steam 好友       = Invite Steam Friends
+   强制同步              = Force Sync
+   关闭房间              = Close Room
+   断开连接              = Disconnect
+   取消连接              = Cancel Connection
+   复制                  = Copy
+   展开详细计数          = Show Detailed Counters
+   导出诊断              = Export Diagnostics
+
+Steam status tags:
+   Steam 已就绪          = Steam Ready
+   Steam 覆盖层未启用    = Steam Overlay Disabled
+   Steam 未就绪          = Steam Not Ready
+
+
+MAIN FEATURES
+
+- Shared-bomber co-op for up to 4 players: 1 host plus up to 3 guests. No split-screen, no shared cursor, no taking turns. Every player has an independent view and mouse and can work a different station on the same aircraft simultaneously.
+
+- Steam invites and direct IP in the same mod: invite Steam friends over P2P, connect by IP on a LAN or virtual LAN, or mix both in one room. Steam P2P uses NAT traversal and relay and falls back to the host's IP over TCP if needed. If the game is not launched through Steam, Steam features are disabled gracefully and IP play still works.
+
+- Host-driven campaign and session flow: the host picks the save, loads the hangar, starts missions, resolves the debrief and advances the campaign. Guests follow through the tutorial mission, standard missions, save-slot changes, return to menu, DLC campaign modes and Endless mode packs. DLC content requires every player to own matching DLC.
+
+- Pilot and flight-deck controls: target altitude, landing gear, takeoff, barrel roll, emergency dive, flak evasion, emergency landing, bail-out orders, return/abort, 3x speed from buttons or keyboard, slow motion and station locks.
+
+- Station actions for every role: navigation route markers, radio intel and auto-marking, gunner abilities and ammunition types, missiles, engineer fire extinguishers, fuel mixture and boost, left/right fuel transfer, bomb bay doors, bomb drops, rack mount/unmount, bomb-load configurations and photo objectives.
+
+- Crew interactions: repairs, firefighting, first aid, picking up and storing items, loading ammunition belts, manual winch, bail-out points, taking seats and medical beds. Interactions are synchronized by meaning, so the other player does not need to have the same panel open or the same crew member selected.
+
+- Combat, damage and systems: enemy aircraft positions, health and destruction; radar marks, waypoints, mission objectives and multi-step progress; gunner turret aim and firing, bombs and missiles; engine, cabin and electrical fires; hydraulics, oxygen and electrical faults; fuel leaks, fuel transfer, extinguisher counts, turret ammunition and belts. Hits are resolved once rather than twice, and the host's simulation is authoritative for the bomber.
+
+- Support skills: active timers, remaining duration, cooldowns and early cancellation are synchronized so the whole crew sees the same support abilities.
+
+- Hangar, upgrades and crew management: upgrade and equipment slots, equipment details and liveries, crew equipment, funds and intelligence, bomber renaming, hiring crew, training and retraining second skills, renaming and appearance changes.
+
+- Recovery tools: the host's Force Sync pushes the full authoritative state to every guest during a mission, reloads guests from the host's save when in the hangar, and resends the session snapshot at the main menu. Guests can reconnect after a drop and have their state rebuilt from the host.
+
+- Refreshed F8 panel and diagnostics: a dark rounded panel with status pills, Steam and scene tags, a version badge and collapsible detailed counters. Export Diagnostics writes BepInEx\CoopDiag.txt with the version, role, session state, counters and the tail of the log to make bug reports useful.
+
+
+REQUIREMENTS
+
+- Windows PC with Bomber Crew. Each player needs their own copy of the game on their own PC.
+- BepInEx 5 (x64). It is already bundled in the main download; no separate BepInEx download is required.
+- The same mod version on every PC. This release is v1.4.1 (protocol v2). It cannot connect to v0.9.1 or older. Mixing different versions is not recommended even when the protocol is compatible.
+- For Steam invites: launch the game from Steam, keep the Steam overlay enabled, and be friends with the host on Steam.
+- For direct IP: a reachable network path to the host. On the same LAN this is normally automatic. Across the internet use a virtual LAN such as Radmin VPN or Hamachi, or make TCP 27015 reachable through the host's firewall and router.
+- For DLC campaigns or packs: every player must own and have installed the same DLC content.
+- No dedicated server is required; the host's PC is the server. No other mods are required. Voice chat is not built in - use Discord, Steam voice chat or another external option if you want to talk.
+
+
+KNOWN LIMITATIONS AND IMPORTANT NOTES
+
+- Cooperative only. There is no PvP, matchmaking, dedicated server browser or built-in voice chat.
+
+- The host controls progression. Only the host can start missions, resolve the debrief, switch saves or return to the main menu. Guests cannot start missions or leave to the main menu on their own; use F8 > Disconnect to leave a room.
+
+- Guests do not see the debrief screen by design. The host resolves and saves the mission result, then guests automatically reload into the updated post-mission hangar. XP, casualties, funds, intelligence and campaign progression follow the host's save.
+
+- The host is authoritative for damage to the bomber. Enemy fire, flak, collisions and fire damage are applied from the host's simulation, and each bomb or missile is counted once by the player who dropped or fired it. If the host connection is lost, guests temporarily fall back to local simulation and the games may diverge until they reconnect and resync.
+
+- This is not rollback or lockstep netcode. Some changing values such as fuel, fires, component reliability, turret ammunition and Endless-mode scores are reconciled about once per second, so brief differences are possible. Crew movement and some visual effects are simulated locally; commands, interactions and outcomes are synchronized rather than every animation frame. Friendly Spitfire support aircraft are simulated locally on each PC.
+
+- Enemy waves and AI, Endless-mode wave targets and flak placements are generated per PC rather than being fully deterministic. The mod synchronizes enemy positions, damage and destruction using approximate matching and keeps the host's results authoritative; small differences in local waves or visuals can still occur.
+
+- Skill unlock states are not synchronized, although active support-skill timers are.
+
+- This is a fan-made project under active development. Back up your saves before your first session. Other mods are not guaranteed to be compatible, and a future official game update may require a mod update.
+
+
+TROUBLESHOOTING AND FEEDBACK
+
+- F8 does nothing: recheck the installation layout. winhttp.dll, doorstop_config.ini and the BepInEx folder must be in the same folder as BomberCrew.exe. Check BepInEx\LogOutput.log.
+
+- Cannot connect: make sure every player uses the same mod version, the room is not already full (4 players maximum), and Steam invites are sent from a game launched through Steam with the overlay enabled. For direct IP, check that the host's IP is reachable and that TCP port 27015 is allowed by the host's firewall.
+
+- Found a bug or want to report a problem? Please open an issue on GitHub:
+  https://github.com/123fa98/bombercrew-multiplayer/issues
+  Include the mod version, whether you were host or guest, what you did, what you expected and what happened. If possible, attach BepInEx\CoopDiag.txt exported with F8 from each involved PC, plus BepInEx\LogOutput.log.
+
+- Source code and releases:
+  https://github.com/123fa98/bombercrew-multiplayer
+
+
+SHOUT OUTS
+
+Thank you to Runner Duck and Curve Games for creating Bomber Crew and a game that is so much fun to mod. Huge thanks to the teams behind BepInEx, Harmony/HarmonyX and MonoMod for the open-source modding tools that make projects like this possible. And thank you to everyone who tests the mod, reports issues and shares feedback - it all helps make each release better.
+
+Built and maintained by 123fa98.

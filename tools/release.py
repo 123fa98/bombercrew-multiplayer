@@ -9,7 +9,7 @@
 
 做的事情：
   1. 从 BomberCrewMultiplayer.csproj 读 <Version>
-  2. 找到 dist/BomberCrew联机Mod_v<版本>.zip（没有就先跑 tools/pack.py）
+  2. 找到 dist/BomberCrew_multiplayer_Mod V<版本>.zip（没有就先跑 tools/pack.py）
   3. 建 tag + release（已存在则复用）
   4. 上传 zip 作为 Release 附件（已存在同名附件则先删后传）
 
@@ -80,11 +80,10 @@ def main():
 
     version = read_version()
     tag = "v" + version
-    # 本地包名含中文（给用户看的），Release 附件名必须是 ASCII，
-    # 否则 GitHub 会把中文规范化成 "BomberCrew.Mod_v0.9.1.zip"，
-    # 导致按名字判断的幂等逻辑失效、重跑时重复上传。
-    name = "BomberCrew联机Mod_v%s.zip" % version
-    asset_name = "BomberCrewCoop_v%s.zip" % version
+    # v1.5.0: 本地包名与 Release 附件名统一为 "BomberCrew_multiplayer_Mod V<版本>.zip"
+    # （ASCII + 空格；上传时 URL 编码。旧版的 BomberCrewCoop_v*.zip 由 release_all 改名）。
+    name = "BomberCrew_multiplayer_Mod V%s.zip" % version
+    asset_name = name
     asset_path = os.path.join(ROOT, "dist", name)
     if not os.path.exists(asset_path):
         print("dist/%s 不存在，先打包..." % name)

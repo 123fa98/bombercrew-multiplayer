@@ -72,7 +72,7 @@ namespace Coop.Net
                 var ar = c.BeginConnect(HostIp, Port, null, null);
                 if (!ar.AsyncWaitHandle.WaitOne(5000))
                 {
-                    LastError = "连接超时";
+                LastError = Loc.T("连接超时");
                     try { c.Close(); } catch { }
                     Connecting = false;
                     _running = false;
@@ -127,7 +127,7 @@ namespace Coop.Net
                 {
                     if (payload == null || payload.Length < 2 || payload[0] != NetIo.PROTOCOL_VERSION)
                     {
-                        LastError = "协议版本不一致，请双方更新到同一版本";
+                    LastError = Loc.T("协议版本不一致，请双方更新到同一版本");
                         CoopPlugin.Log.LogWarning("Host rejected this client: protocol mismatch");
                         break;
                     }
@@ -136,7 +136,7 @@ namespace Coop.Net
                 }
                 else if (type == NetIo.MSG_BYE)
                 {
-                    try { LastError = Encoding.UTF8.GetString(payload); } catch { LastError = "主机拒绝了连接"; }
+                try { LastError = Encoding.UTF8.GetString(payload); } catch { LastError = Loc.T("主机拒绝了连接"); }
                     CoopPlugin.Log.LogWarning("Host said bye: " + LastError);
                     break;
                 }

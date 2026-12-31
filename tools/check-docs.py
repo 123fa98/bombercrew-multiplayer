@@ -72,7 +72,7 @@ def doc_requirements():
             'Harmony patched NN game methods.',
         ]),
     ]
-    usage_dir = os.path.join(ROOT, 'dist', 'BomberCrew联机Mod_v%s' % ver)
+    usage_dir = os.path.join(ROOT, 'dist', 'BomberCrew_multiplayer_Mod V%s' % ver)
     usage = os.path.join(usage_dir, '使用说明.txt')
     if os.path.isfile(usage):
         req.append(('dist usage txt (v%s)' % ver, usage, [

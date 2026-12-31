@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="Stubs.cs" />
+    <Compile Include="..\BomberCrewMultiplayer\Localization.cs" Link="Localization.cs" />
     <Compile Include="..\BomberCrewMultiplayer\Net\NetIo.cs" Link="NetIo.cs" />
     <Compile Include="..\BomberCrewMultiplayer\Net\NetHost.cs" Link="NetHost.cs" />
     <Compile Include="..\BomberCrewMultiplayer\Net\NetGuest.cs" Link="NetGuest.cs" />

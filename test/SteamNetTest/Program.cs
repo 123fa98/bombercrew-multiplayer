@@ -1,12 +1,14 @@
-// Steam P2P transport loopback test (real SteamNetworkingMessages, same Steam account).
+// Steam P2P transport loopback test (real SteamNetworkingSockets P2P, same Steam account).
 //
 // Uses the REAL plugin sources SteamHost/SteamGuest + NetIo and the game's own
 // Steamworks.NET (Assembly-CSharp-firstpass.dll) + steam_api64.dll.
 // Because both ends run on this one Steam account, the "remote" peer is our own
-// SteamID: SteamNetworkingMessages loops the messages back, and the two ends use
-// different channels (host rx 0 / guest rx 1) so they do not steal each other's
-// messages. This validates framing, HELLO/WELCOME, session/state/command flow,
-// large messages, keepalive and timeout against the real Steam API.
+// SteamID: SteamNetworkingSockets loops the connection back (ConnectP2P to self
+// lands on our own listen socket), so the host gets a real accepted connection
+// and the guest gets a real outgoing connection. This validates framing,
+// HELLO/WELCOME, session/state/command flow, large messages, keepalive, timeout
+// and reconnect against the real Steam API. +connect_lobby parsing is pure logic
+// and is covered at the end as well.
 //
 // Requires the Steam client to be running and the Bomber Crew app (537800) owned.
 // Run:  dotnet run --project test/SteamNetTest/SteamNetTest.csproj -c Release
@@ -72,7 +74,7 @@ internal static class Program
 
     private static int Main()
     {
-        Console.WriteLine("SteamNetTest: Steam P2P loopback (SteamNetworkingMessages)");
+        Console.WriteLine("SteamNetTest: Steam P2P loopback (SteamNetworkingSockets)");
         CoopPlugin.Quiet = true;
         try
         {
@@ -168,6 +170,48 @@ internal static class Program
             bool dropped = WaitFor(() => _host.ClientCount == 0, 14000);
             Check(dropped, "host timed out the silent guest after " + sw.ElapsedMilliseconds + " ms");
 
+            // ---- 11. "+connect_lobby <id>" command-line parsing (v1.5.0) ----
+            Console.WriteLine("[11] +connect_lobby command-line parsing");
+            ulong lobbyId;
+            bool ok = SteamLaunchArgs.TryParseConnectLobby(
+                "\"C:\\Program Files (x86)\\Steam\\steamapps\\common\\BomberCrew\\BomberCrew.exe\" +connect_lobby 109775243775300661 -windowed", out lobbyId);
+            Check(ok && lobbyId == 109775243775300661UL, "quoted exe path + lobby id parsed");
+            ok = SteamLaunchArgs.TryParseConnectLobby("BomberCrew.exe +CONNECT_LOBBY 42", out lobbyId);
+            Check(ok && lobbyId == 42UL, "case-insensitive flag + short id");
+            ok = SteamLaunchArgs.TryParseConnectLobby("  +connect_lobby\t109775243775300661  ", out lobbyId);
+            Check(ok && lobbyId == 109775243775300661UL, "tabs / surrounding spaces tolerated");
+            ok = SteamLaunchArgs.TryParseConnectLobby("BomberCrew.exe -windowed", out lobbyId);
+            Check(!ok && lobbyId == 0UL, "no flag -> not a join");
+            ok = SteamLaunchArgs.TryParseConnectLobby("BomberCrew.exe +connect_lobby", out lobbyId);
+            Check(!ok, "flag without value -> not a join");
+            ok = SteamLaunchArgs.TryParseConnectLobby("BomberCrew.exe +connect_lobby notanumber", out lobbyId);
+            Check(!ok, "non-numeric id -> not a join");
+            ok = SteamLaunchArgs.TryParseConnectLobby("BomberCrew.exe +connect_lobby 0", out lobbyId);
+            Check(!ok, "zero id -> not a join");
+            ok = SteamLaunchArgs.TryParseConnectLobby("BomberCrew.exe -connect_lobby 5", out lobbyId);
+            Check(!ok, "single-dash flag -> not a join");
+            ok = SteamLaunchArgs.TryParseConnectLobby("", out lobbyId);
+            Check(!ok, "empty command line -> not a join");
+
+            // ---- 12. localisation (v1.5.0): zh is the default, en via dictionary ----
+            Console.WriteLine("[12] localisation (zh / en)");
+            Loc.Lang = Loc.Zh;
+            Check(Loc.T("● 未联机") == "● 未联机", "zh: Chinese text passes through");
+            Check(Loc.F("● 房主 · {0}/{1} 人在线", 2, 4) == "● 房主 · 2/4 人在线", "zh: template filled");
+            Loc.Lang = Loc.En;
+            Check(Loc.T("● 未联机") == "● Offline", "en: status pill translated");
+            Check(Loc.T("创建房间（我当房主）") == "Create room (I'm host)", "en: primary button translated");
+            Check(Loc.F("● 房主 · {0}/{1} 人在线", 2, 4) == "● Hosting · 2/4 online", "en: template filled");
+            Check(Loc.F("房间已满（最多 {0} 人）", 4) == "Room is full (max 4 players)", "en: transport error template");
+            Check(Loc.T("某个未翻译的字符串") == "某个未翻译的字符串", "en: unknown string falls back to zh");
+            Check(Loc.Resolve("auto", "schinese", "en-US") == "zh", "auto: Steam schinese -> zh");
+            Check(Loc.Resolve("auto", "english", "zh-CN") == "en", "auto: Steam english -> en");
+            Check(Loc.Resolve("auto", "", "zh-CN") == "zh", "auto: no Steam, Windows zh-CN -> zh");
+            Check(Loc.Resolve("auto", "", "en-US") == "en", "auto: no Steam, Windows en-US -> en");
+            Check(Loc.Resolve("zh", "english", "en-US") == "zh", "explicit zh overrides Steam");
+            Check(Loc.Resolve("en", "schinese", "zh-CN") == "en", "explicit en overrides Steam");
+            Loc.Lang = Loc.Zh;
+
             _host.Stop();
             SteamAPI.Shutdown();
         }
@@ -181,5 +225,3 @@ internal static class Program
         return _fail == 0 ? 0 : 1;
     }
 }
-
-

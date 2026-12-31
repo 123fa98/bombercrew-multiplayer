@@ -83,7 +83,7 @@ def main():
             ver = m.group(1)
     except Exception:
         pass
-    zip_path = os.path.join(ROOT, 'dist', 'BomberCrew联机Mod_v%s.zip' % ver)
+    zip_path = os.path.join(ROOT, 'dist', 'BomberCrew_multiplayer_Mod V%s.zip' % ver)
     if ver and os.path.isfile(zip_path):
         ok &= run('artifact consistency', [sys.executable, 'tools/check-artifacts.py'],
                   expect='ARTIFACTS CONSISTENT', tail=2)

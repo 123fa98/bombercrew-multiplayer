@@ -47,7 +47,7 @@ namespace Coop.Steam
 
         public void Connect(ulong hostSteamId)
         {
-            if (hostSteamId == 0) { LastError = "Steam 邀请信息无效"; return; }
+            if (hostSteamId == 0) { LastError = Loc.T("Steam 邀请信息无效"); return; }
             if (_conn.m_HSteamNetConnection != 0)
             {
                 try { SteamNetworkingSockets.CloseConnection(_conn, 0, "reconnect", false); } catch { }
@@ -80,7 +80,7 @@ namespace Coop.Steam
             catch (Exception e)
             {
                 Connecting = false;
-                LastError = "Steam 连接失败: " + e.Message;
+                LastError = Loc.F("Steam 连接失败: {0}", e.Message);
                 CoopPlugin.Log.LogWarning("Steam ConnectP2P failed: " + e.Message);
             }
         }
@@ -127,7 +127,7 @@ namespace Coop.Steam
                     {
                         Connected = false;
                         Connecting = false;
-                        if (string.IsNullOrEmpty(LastError)) LastError = "Steam 连接已断开";
+                    if (string.IsNullOrEmpty(LastError)) LastError = Loc.T("Steam 连接已断开");
                         CoopPlugin.Log.LogWarning("Steam P2P connection closed: " + st
                             + " (conn " + _conn.m_HSteamNetConnection + ")");
                     }
@@ -216,7 +216,7 @@ namespace Coop.Steam
                     if (unchecked(now - _connectStartedTick) > ConnectTimeoutMs)
                     {
                         Connecting = false;
-                        LastError = "Steam 连接超时（房主未响应）";
+                        LastError = Loc.T("Steam 连接超时（房主未响应）");
                         CoopPlugin.Log.LogWarning("Steam connect timed out (no WELCOME from " + _hostSteamId + ")");
                         try { if (_conn.m_HSteamNetConnection != 0) SteamNetworkingSockets.CloseConnection(_conn, 0, "timeout", false); } catch { }
                     }
@@ -226,7 +226,7 @@ namespace Coop.Steam
                     if (unchecked(now - _lastRecvTick) > HostSilenceTimeoutMs)
                     {
                         Connected = false;
-                        LastError = "与房主的 Steam 连接已断开";
+                        LastError = Loc.T("与房主的 Steam 连接已断开");
                         CoopPlugin.Log.LogWarning("Steam host silent for " + HostSilenceTimeoutMs + "ms - disconnected");
                         try { SteamNetworkingSockets.CloseConnection(_conn, 0, "silent", false); } catch { }
                     }
@@ -251,7 +251,7 @@ namespace Coop.Steam
             {
                 if (payload.Length < 2 || payload[0] != NetIo.PROTOCOL_VERSION)
                 {
-                    LastError = "协议版本不一致，请双方更新到同一版本";
+                    LastError = Loc.T("协议版本不一致，请双方更新到同一版本");
                     Connecting = false;
                     Connected = false;
                     CoopPlugin.Log.LogWarning("Steam host rejected this client: protocol mismatch");
@@ -281,8 +281,8 @@ namespace Coop.Steam
             }
             else if (type == NetIo.MSG_BYE)
             {
-                try { LastError = payload.Length > 0 ? Encoding.UTF8.GetString(payload) : "主机拒绝了连接"; }
-                catch { LastError = "主机拒绝了连接"; }
+                try { LastError = payload.Length > 0 ? Encoding.UTF8.GetString(payload) : Loc.T("主机拒绝了连接"); }
+                catch { LastError = Loc.T("主机拒绝了连接"); }
                 CoopPlugin.Log.LogWarning("Steam host said bye: " + LastError);
                 Connected = false;
                 Connecting = false;

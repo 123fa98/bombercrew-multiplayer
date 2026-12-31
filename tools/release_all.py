@@ -9,13 +9,13 @@
     python tools/release_all.py --token-file path\\to\\token.txt
 
 做的事情：
-  1. 枚举 dist/BomberCrew联机Mod_v<版本>.zip（按版本号自然排序，从旧到新）
+  1. 枚举 dist/BomberCrew_multiplayer_Mod V<版本>.zip（按版本号自然排序，从旧到新）
   2. 每个版本：读 docs/release-notes/v<版本>.md 作为 Release 正文（没有就用兜底文案），
      末尾追加「安装包文件名 / 大小 / SHA-256 / 安装方法 / 最新版链接」
   3. 建 release（tag 已存在则复用；不存在的 tag 由 GitHub 按 target_commitish 创建）
-  4. 上传 zip 作为附件（ASCII 名 BomberCrewCoop_v<版本>.zip）；同名附件内容一致则跳过，
+  4. 上传 zip 作为附件（同名 BomberCrew_multiplayer_Mod V<版本>.zip）；同名附件内容一致则跳过，
      不一致则删掉重传；正文/标题有变化则 PATCH 更新
-  5. 按版本号从旧到新创建，最后创建的是 v1.3.20 → GitHub 自动标为 Latest
+  5. 按版本号从旧到新创建，最后创建的是当前最新版 → GitHub 自动标为 Latest
 
 幂等：可以反复跑，已发布且内容一致的 release/附件不会重复上传。
 Token 权限要求（fine-grained PAT）：Repository access 选中本仓库，
@@ -37,7 +37,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OWNER_REPO = "123fa98/bombercrew-multiplayer"
 API = "https://api.github.com"
 RELEASES_URL = "https://github.com/%s/releases" % OWNER_REPO
-LATEST_VERSION = "1.3.20"
+LATEST_VERSION = "1.5.0"
 
 # 没有源码提交的版本：Release tag 指向的提交（GitHub 会按此创建 tag）。
 #   - v0.8.0 / v0.9.0 / v1.0.2 有对应提交；
@@ -53,6 +53,13 @@ TAG_COMMITS = {
     "0.9.1": "dbb567ca76f6aed421d99611422e15937e1d51e1",
     "1.0.0": "ee45e05a83ba7dc9e8dfa7cd52309436f2375bfe",
     "1.0.1": "52d522cb07e954d03e7d1cdfa973d711fb35313d",
+    # v1.3.21 ~ v1.4.1 都是独立提交（tag 已存在，target_commitish 会被 GitHub 忽略）
+    "1.3.20": "feff1bbb6ae09fe22223b842dd84ba669135c5e4",
+    "1.3.21": "9ea01a54a5dc3cf87f1cb99cbea3eb5c475439a1",
+    "1.3.22": "a533b8056bcfd2352e9acf5649f6b0ea4a1229a9",
+    "1.3.23": "0219f9ece1a13d8d9a99304a6c78883266e4d4f7",
+    "1.4.0": "2f5db691cfaef843957cb5ce355d29523fe3d66a",
+    "1.4.1": "2a758807bce725e8f654735a58befa9241032858",
 }
 PREHISTORY = ("0.2", "0.3", "0.4", "0.5.1", "0.6.0", "0.7.0")
 
@@ -66,7 +73,7 @@ def discover():
     out = []
     dist = os.path.join(ROOT, "dist")
     for name in os.listdir(dist):
-        m = re.match(r"^BomberCrew联机Mod_v([0-9][0-9.]*)\.zip$", name)
+        m = re.match(r"^BomberCrew_multiplayer_Mod V([0-9][0-9.]*)\.zip$", name)
         if m:
             out.append((m.group(1), os.path.join(dist, name)))
     out.sort(key=lambda p: vkey(p[0]))
@@ -103,7 +110,7 @@ def build_body(version, zip_path):
     footer = [
         "---",
         "",
-        "- **安装包**：`BomberCrewCoop_v%s.zip`（%d 字节，SHA-256 `%s`）" % (version, len(blob), digest),
+        "- **安装包**：`BomberCrew_multiplayer_Mod V%s.zip`（%d 字节，SHA-256 `%s`）" % (version, len(blob), digest),
         "- **安装**：完全退出游戏，把压缩包内容解压到游戏根目录（与 `BomberCrew.exe` 同级）",
         "- **全部版本**：[Releases 页面](%s)" % RELEASES_URL,
     ]
@@ -191,7 +198,7 @@ def upload_asset(upload_url, asset_name, blob, token):
 
 def publish(version, zip_path, token, dry_run, delay):
     tag = "v" + version
-    asset_name = "BomberCrewCoop_v%s.zip" % version
+    asset_name = "BomberCrew_multiplayer_Mod V%s.zip" % version
     body, digest, size = build_body(version, zip_path)
     name = "%s — Bomber Crew 联机 Mod" % tag
     blob = open(zip_path, "rb").read()
@@ -267,7 +274,7 @@ def main():
 
     items = discover()
     if not items:
-        raise SystemExit("dist/ 下没有找到 BomberCrew联机Mod_v*.zip")
+        raise SystemExit("dist/ 下没有找到 BomberCrew_multiplayer_Mod V*.zip")
     if args.only:
         want = set(x.strip().lstrip("v") for x in args.only.split(",") if x.strip())
         items = [it for it in items if it[0] in want]

@@ -21,6 +21,18 @@ namespace Coop.Steam
     /// All Steam calls are wrapped: Steamworks.NET throws InvalidOperationException
     /// when the Steam API is not initialized (game launched outside Steam), so the
     /// whole layer simply stays disabled in that case.
+    ///
+    /// v1.5.0 (robustness pass modelled on BomberCrewMP's SteamFlight):
+    ///  - game build id is published in the lobby (coop_build) and checked by the
+    ///    guest next to the plugin version (his version = protocol + app build);
+    ///  - the invite dialog is only opened while the Steam overlay is enabled and
+    ///    the F8 panel says so otherwise;
+    ///  - CreateLobby / JoinLobby calls time out (20 s) and are cancelled instead
+    ///    of leaving the UI busy forever;
+    ///  - the lobby is polled: a vanished host lobby is re-created, and a guest
+    ///    notices when the host is no longer the lobby owner;
+    ///  - "+connect_lobby" is read from both the process command line and
+    ///    SteamApps.GetLaunchCommandLine.
     /// </summary>
     internal static class SteamLobby
     {
@@ -28,26 +40,36 @@ namespace Coop.Steam
         public const string KeyHost = "coop_host";
         public const string KeyIps = "coop_ips";
         public const string KeyPort = "coop_port";
+        public const string KeyBuild = "coop_build";
+        private const int CallTimeoutMs = 20000;
 
         public static bool SteamReady;
         public static ulong MySteamId;
         public static string MyName = "";
+        public static int GameBuildId;          // SteamApps.GetAppBuildId() (0 = unknown)
+        public static bool OverlayEnabled;       // SteamUtils.IsOverlayEnabled() (sampled ~1 Hz)
 
         // Host side
         public static ulong HostLobbyId;
         public static bool Creating;
         public static int HostLobbyMembers;
+        // Host: our lobby vanished (Steam dropped it) — CoopPlugin logs it and the
+        // lobby is re-created for the still-running room.
+        public static bool HostLobbyLost;
 
         // Guest side
         public static ulong JoinedLobbyId;
         public static bool Joining;
         public static string LastError = "";
         public static int JoinedLobbyMembers;
+        // Guest: the host is no longer the owner of the joined lobby.
+        public static bool HostLeftLobby;
 
         // Guest: set by OnLobbyEnter; consumed by CoopPlugin.Update
         public static bool LobbyEntered;
         public static ulong EnteredLobbyId;
         public static string EnteredVersion = "";
+        public static string EnteredBuild = "";
         public static string EnteredHostSteamId = "";
         public static string EnteredIps = "";
         public static int EnteredPort;
@@ -64,6 +86,10 @@ namespace Coop.Steam
         private static Callback<LobbyChatUpdate_t> _lobbyChatUpdate;
         private static int _nextReadyCheck;
         private static int _nextMemberPoll;
+        private static int _nextOverlayPoll;
+        private static int _createDeadline;
+        private static int _joinDeadline;
+        private static int _nextHostLobbyAttempt;
         private static bool _cmdLineChecked;
         private static bool _openInviteAfterCreate;
 
@@ -83,16 +109,88 @@ namespace Coop.Steam
                 _cmdLineChecked = true;
                 TryCommandLineJoin();
             }
+
+            // v1.5.0 (ref. BomberCrewMP: created/entered.Cancel() when busy too long):
+            // a CreateLobby / JoinLobby call that never calls back must not leave the
+            // panel busy forever — cancel it after 20 s with a readable error.
+            if (Creating && unchecked(now - _createDeadline) >= 0)
+            {
+                Creating = false;
+                _openInviteAfterCreate = false;
+                _nextHostLobbyAttempt = now + 5000;
+                try { _lobbyCreated.Cancel(); } catch { }
+                LastError = Loc.T("创建 Steam 房间超时，请重试");
+                CoopPlugin.Log.LogWarning("Steam CreateLobby timed out after " + CallTimeoutMs + " ms");
+            }
+            if (Joining && unchecked(now - _joinDeadline) >= 0)
+            {
+                Joining = false;
+                try { _lobbyEnter.Cancel(); } catch { }
+                LastError = Loc.T("加入 Steam 房间超时（房主可能已取消邀请或房间已关闭）");
+                CoopPlugin.Log.LogWarning("Steam JoinLobby timed out after " + CallTimeoutMs + " ms");
+            }
+
+            if (unchecked(now - _nextOverlayPoll) >= 0)
+            {
+                _nextOverlayPoll = now + 1000;
+                try { OverlayEnabled = SteamUtils.IsOverlayEnabled(); } catch { }
+            }
+
             if (unchecked(now - _nextMemberPoll) >= 0)
             {
                 _nextMemberPoll = now + 1000;
-                try
-                {
-                    if (HostLobbyId != 0) HostLobbyMembers = SteamMatchmaking.GetNumLobbyMembers(new CSteamID(HostLobbyId));
-                    if (JoinedLobbyId != 0) JoinedLobbyMembers = SteamMatchmaking.GetNumLobbyMembers(new CSteamID(JoinedLobbyId));
-                }
-                catch { }
+                PollLobbies();
             }
+        }
+
+        /// <summary>
+        /// v1.5.0 (ref. BomberCrewMP SteamFlight.Refresh): once a second check that
+        /// the lobby still exists / is still owned by the host.
+        ///  - host: member count 0 or owner != me -> HostLobbyId = 0, HostLobbyLost = true
+        ///    (CoopPlugin then re-creates the lobby; the TCP/Steam P2P room is unaffected);
+        ///  - guest: lobby empty or owner != the host we joined -> HostLeftLobby = true.
+        /// </summary>
+        private static void PollLobbies()
+        {
+            try
+            {
+                if (HostLobbyId != 0)
+                {
+                    var lobby = new CSteamID(HostLobbyId);
+                    int n = SteamMatchmaking.GetNumLobbyMembers(lobby);
+                    HostLobbyMembers = n;
+                    ulong owner = 0;
+                    try { owner = SteamMatchmaking.GetLobbyOwner(lobby).m_SteamID; } catch { }
+                    if (n == 0 || owner != MySteamId)
+                    {
+                        CoopPlugin.Log.LogWarning("Steam lobby lost (members=" + n + " owner=" + owner
+                            + ") — a new lobby will be created for this room");
+                        HostLobbyId = 0;
+                        Creating = false;
+                        HostLobbyMembers = 0;
+                        _openInviteAfterCreate = false;
+                        HostLobbyLost = true;
+                        try { SteamFriends.SetRichPresence("connect", ""); } catch { }
+                    }
+                }
+                if (JoinedLobbyId != 0)
+                {
+                    var lobby = new CSteamID(JoinedLobbyId);
+                    int n = SteamMatchmaking.GetNumLobbyMembers(lobby);
+                    JoinedLobbyMembers = n;
+                    ulong owner = 0;
+                    try { owner = SteamMatchmaking.GetLobbyOwner(lobby).m_SteamID; } catch { }
+                    ulong expectedHost;
+                    ulong.TryParse(EnteredHostSteamId ?? "", out expectedHost);
+                    if (n == 0 || (expectedHost != 0 && owner != expectedHost))
+                    {
+                        CoopPlugin.Log.LogWarning("Steam lobby: host is no longer in the lobby (members=" + n
+                            + " owner=" + owner + ")");
+                        HostLeftLobby = true;
+                    }
+                }
+            }
+            catch (Exception e) { CoopPlugin.Log.LogWarning("Steam lobby poll failed: " + e.Message); }
         }
 
         private static bool TryDetectSteam()
@@ -104,8 +202,13 @@ namespace Coop.Steam
                 if (id.m_SteamID == 0) return false;
                 MySteamId = id.m_SteamID;
                 try { MyName = SteamFriends.GetPersonaName(); } catch { }
+                try { GameBuildId = SteamApps.GetAppBuildId(); } catch { GameBuildId = 0; }
+                try { OverlayEnabled = SteamUtils.IsOverlayEnabled(); } catch { OverlayEnabled = false; }
+                // v1.5.0: for Loc "auto" (Steam game language, e.g. "schinese" / "english")
+                try { Loc.SteamLanguage = SteamApps.GetCurrentGameLanguage() ?? ""; } catch { Loc.SteamLanguage = ""; }
                 SteamReady = true;
-                CoopPlugin.Log.LogInfo("Steam ready: user " + MyName + " (" + MySteamId + ")");
+                CoopPlugin.Log.LogInfo("Steam ready: user " + MyName + " (" + MySteamId + ") build=" + GameBuildId
+                    + " overlay=" + (OverlayEnabled ? "on" : "off") + " lang=" + Loc.SteamLanguage);
                 return true;
             }
             catch { return false; }
@@ -135,20 +238,25 @@ namespace Coop.Steam
         {
             try
             {
-                string[] args = Environment.GetCommandLineArgs();
-                for (int i = 0; i < args.Length - 1; i++)
+                // v1.5.0 (ref. BomberCrewMP CheckLaunchInvite): Steam can hand the
+                // "+connect_lobby <id>" over either the process command line or its
+                // own launch command line — check both.
+                ulong id;
+                bool fromProcess = SteamLaunchArgs.TryParseConnectLobby(Environment.CommandLine, out id);
+                if (!fromProcess)
                 {
-                    if (string.Equals(args[i], "+connect_lobby", StringComparison.OrdinalIgnoreCase))
+                    string launch = "";
+                    try
                     {
-                        ulong id;
-                        if (ulong.TryParse(args[i + 1], out id) && id != 0)
-                        {
-                            CoopPlugin.Log.LogInfo("Steam invite: +connect_lobby " + id + " on command line");
-                            RequestJoinLobby(id);
-                        }
-                        break;
+                        int n = SteamApps.GetLaunchCommandLine(out launch, 4096);
+                        if (n <= 0) launch = "";
                     }
+                    catch { launch = ""; }
+                    if (!SteamLaunchArgs.TryParseConnectLobby(launch, out id)) return;
                 }
+                CoopPlugin.Log.LogInfo("Steam invite: +connect_lobby " + id + " on "
+                    + (fromProcess ? "command line" : "Steam launch command line"));
+                RequestJoinLobby(id);
             }
             catch { }
         }
@@ -162,16 +270,33 @@ namespace Coop.Steam
         {
             if (!SteamReady) return;
             if (HostLobbyId != 0 || Creating) return;
+            // v1.5.0: after a failed / timed-out CreateLobby or a lost lobby, wait
+            // 5 s before retrying instead of hammering Steam every frame.
+            if (unchecked(Environment.TickCount - _nextHostLobbyAttempt) < 0) return;
             CreateLobby(false);
         }
 
         /// <summary>Host: create the Steam lobby if needed, then open the invite dialog.</summary>
         public static void InviteFriends()
         {
-            if (!SteamReady) { LastError = "Steam 未就绪（请从 Steam 启动游戏）"; return; }
+            if (!SteamReady) { LastError = Loc.T("Steam 未就绪（请从 Steam 启动游戏）"); return; }
+            LastError = "";
+            // v1.5.0 (ref. BomberCrewMP HostOrInvite): without the overlay the invite
+            // dialog cannot show, so tell the player instead of silently doing nothing.
+            if (!CheckOverlay()) return;
             if (HostLobbyId != 0) { OpenInviteDialog(); return; }
             if (Creating) { _openInviteAfterCreate = true; return; }
             CreateLobby(true);
+        }
+
+        /// <summary>Sample SteamUtils.IsOverlayEnabled(); false also sets LastError.</summary>
+        private static bool CheckOverlay()
+        {
+            try { OverlayEnabled = SteamUtils.IsOverlayEnabled(); } catch { OverlayEnabled = false; }
+            if (OverlayEnabled) return true;
+            LastError = Loc.T("Steam 覆盖层未启用：请先按 Shift+Tab 启用覆盖层再邀请好友");
+            CoopPlugin.Log.LogWarning("Steam overlay is disabled — cannot open the invite dialog");
+            return false;
         }
 
         private static void CreateLobby(bool openInvite)
@@ -181,6 +306,7 @@ namespace Coop.Steam
                 Creating = true;
                 _openInviteAfterCreate = openInvite;
                 LastError = "";
+                _createDeadline = Environment.TickCount + CallTimeoutMs;
                 SteamAPICall_t call = SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, 4);
                 _lobbyCreated.Set(call);
                 CoopPlugin.Log.LogInfo("Steam lobby: creating (friends-only, max 4)...");
@@ -189,7 +315,8 @@ namespace Coop.Steam
             {
                 Creating = false;
                 _openInviteAfterCreate = false;
-                LastError = "创建 Steam 房间失败: " + e.Message;
+                _nextHostLobbyAttempt = Environment.TickCount + 5000;
+                LastError = Loc.F("创建 Steam 房间失败: {0}", e.Message);
                 CoopPlugin.Log.LogWarning("CreateLobby failed: " + e.Message);
             }
         }
@@ -198,13 +325,15 @@ namespace Coop.Steam
         {
             try
             {
-                if (HostLobbyId == 0) { LastError = "Steam 房间尚未创建"; return; }
+                if (HostLobbyId == 0) { LastError = Loc.T("Steam 房间尚未创建"); return; }
+                LastError = "";
+                if (!CheckOverlay()) return;
                 SteamFriends.ActivateGameOverlayInviteDialog(new CSteamID(HostLobbyId));
                 CoopPlugin.Log.LogInfo("Steam invite dialog opened (lobby " + HostLobbyId + ")");
             }
             catch (Exception e)
             {
-                LastError = "打开 Steam 邀请窗口失败: " + e.Message;
+                LastError = Loc.F("打开 Steam 邀请窗口失败: {0}", e.Message);
                 CoopPlugin.Log.LogWarning("OpenInviteDialog failed: " + e.Message);
             }
         }
@@ -216,10 +345,13 @@ namespace Coop.Steam
             {
                 if (ioFailure || r.m_eResult != EResult.k_EResultOK)
                 {
-                    LastError = "创建 Steam 房间失败: " + r.m_eResult;
+                    _nextHostLobbyAttempt = Environment.TickCount + 5000;
+                    LastError = Loc.F("创建 Steam 房间失败: {0}", r.m_eResult);
                     CoopPlugin.Log.LogWarning("Steam CreateLobby failed: " + r.m_eResult + " ioFailure=" + ioFailure);
                     return;
                 }
+                LastError = "";
+                _nextHostLobbyAttempt = 0;
                 HostLobbyId = r.m_ulSteamIDLobby;
                 var lobby = new CSteamID(HostLobbyId);
                 var plugin = CoopPlugin.Local;
@@ -234,10 +366,14 @@ namespace Coop.Steam
                 SteamMatchmaking.SetLobbyData(lobby, KeyHost, MySteamId.ToString());
                 SteamMatchmaking.SetLobbyData(lobby, KeyIps, ipList);
                 SteamMatchmaking.SetLobbyData(lobby, KeyPort, port.ToString());
+                // v1.5.0 (ref. BomberCrewMP: lobby version includes SteamApps.GetAppBuildId):
+                // guests on a different game build are rejected with a clear message.
+                if (GameBuildId > 0) SteamMatchmaking.SetLobbyData(lobby, KeyBuild, GameBuildId.ToString());
                 SteamMatchmaking.SetLobbyJoinable(lobby, true);
                 SteamMatchmaking.SetLobbyMemberLimit(lobby, 4);
                 try { SteamFriends.SetRichPresence("connect", "+connect_lobby " + HostLobbyId); } catch { }
-                CoopPlugin.Log.LogInfo("Steam lobby created: " + HostLobbyId + " (friends-only, max 4) ips=" + ipList + " port=" + port);
+                CoopPlugin.Log.LogInfo("Steam lobby created: " + HostLobbyId + " (friends-only, max 4) ips=" + ipList
+                    + " port=" + port + " ver=" + CoopPlugin.PluginVersion + " build=" + GameBuildId);
                 if (_openInviteAfterCreate)
                 {
                     _openInviteAfterCreate = false;
@@ -262,7 +398,9 @@ namespace Coop.Steam
             HostLobbyId = 0;
             Creating = false;
             HostLobbyMembers = 0;
+            HostLobbyLost = false;
             _openInviteAfterCreate = false;
+            _nextHostLobbyAttempt = 0;
         }
 
         // ------------------------------------------------------------------
@@ -288,12 +426,14 @@ namespace Coop.Steam
 
         public static void JoinLobby(ulong lobbyId)
         {
-            if (!SteamReady) { LastError = "Steam 未就绪"; return; }
+            if (!SteamReady) { LastError = Loc.T("Steam 未就绪"); return; }
             if (Joining) return;
             try
             {
                 Joining = true;
                 LastError = "";
+                HostLeftLobby = false;
+                _joinDeadline = Environment.TickCount + CallTimeoutMs;
                 SteamAPICall_t call = SteamMatchmaking.JoinLobby(new CSteamID(lobbyId));
                 _lobbyEnter.Set(call);
                 CoopPlugin.Log.LogInfo("Steam lobby: joining " + lobbyId + "...");
@@ -301,7 +441,7 @@ namespace Coop.Steam
             catch (Exception e)
             {
                 Joining = false;
-                LastError = "加入 Steam 房间失败: " + e.Message;
+                LastError = Loc.F("加入 Steam 房间失败: {0}", e.Message);
                 CoopPlugin.Log.LogWarning("JoinLobby failed: " + e.Message);
             }
         }
@@ -313,15 +453,17 @@ namespace Coop.Steam
             {
                 if (ioFailure || r.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
                 {
-                    LastError = "加入 Steam 房间失败 (" + r.m_EChatRoomEnterResponse + ")";
+                    LastError = Loc.F("加入 Steam 房间失败 ({0})", r.m_EChatRoomEnterResponse);
                     CoopPlugin.Log.LogWarning("Steam LobbyEnter failed: resp=" + r.m_EChatRoomEnterResponse + " ioFailure=" + ioFailure);
                     return;
                 }
                 ulong lobbyId = r.m_ulSteamIDLobby;
                 JoinedLobbyId = lobbyId;
+                HostLeftLobby = false;
                 var lobby = new CSteamID(lobbyId);
                 EnteredLobbyId = lobbyId;
                 EnteredVersion = SteamMatchmaking.GetLobbyData(lobby, KeyVer) ?? "";
+                EnteredBuild = SteamMatchmaking.GetLobbyData(lobby, KeyBuild) ?? "";
                 EnteredHostSteamId = SteamMatchmaking.GetLobbyData(lobby, KeyHost) ?? "";
                 EnteredIps = SteamMatchmaking.GetLobbyData(lobby, KeyIps) ?? "";
                 int port;
@@ -333,7 +475,7 @@ namespace Coop.Steam
                 }
                 LobbyEntered = true;
                 CoopPlugin.Log.LogInfo("Steam lobby entered: " + lobbyId + " ver=" + EnteredVersion
-                    + " host=" + EnteredHostSteamId + " ips=" + EnteredIps + " port=" + EnteredPort);
+                    + " build=" + EnteredBuild + " host=" + EnteredHostSteamId + " ips=" + EnteredIps + " port=" + EnteredPort);
             }
             catch (Exception e) { CoopPlugin.Log.LogWarning("OnLobbyEnter failed: " + e.Message); }
         }
@@ -353,6 +495,7 @@ namespace Coop.Steam
             Joining = false;
             LobbyEntered = false;
             JoinedLobbyMembers = 0;
+            HostLeftLobby = false;
         }
 
         private static void OnLobbyDataUpdate(LobbyDataUpdate_t r)
