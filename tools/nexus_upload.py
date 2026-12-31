@@ -24,6 +24,7 @@ API Key 的读取顺序（不会打印、不会写进日志/仓库）：
   inspect --mod <mod>      同时列出 mod 信息与文件（排错用）
   upload                   给【已有文件】上传一个新版本（POST /uploads → PUT → finalise → POST /mod-files/{file_id}/versions）
   upload-new               在【已有 mod 页面】下新建一个文件（POST /mod-files；用于该 mod 还没有任何文件时）
+  rename-file              改【已有文件（文件组）】的名字（PUT /mod-files/{id} {name}；版本自己的 name 在上传时给 --name）
 
   <mod> 可以写 mod 的 UUID、游戏内数字 ID（game_scoped_id，网页 URL /bombercrew/mods/<数字> 里的数字），
   或者 mod 名字的一部分。
@@ -234,7 +235,7 @@ def _mod_fields(m):
         "uuid": m.get("id"),
         "game_scoped_id": m.get("game_scoped_id"),
         "name": m.get("name"),
-        "domain": game.get("domain") or game.get("slug") or game.get("name") or "",
+        "domain": game.get("domain_name") or game.get("domain") or game.get("slug") or game.get("name") or "",
         "status": m.get("status"),
     }
 
@@ -470,15 +471,15 @@ def cmd_upload(args):
         body["show_requirements_pop_up"] = bool(args.show_requirements_pop_up)
     res = _as_list(call("POST", "/mod-files/%s/versions" % urllib.parse.quote(str(target_id), safe=""), body)) or {}
     ver = res.get("version") or {}
-    fil = res.get("file") or {}
-    print("      已创建版本: id=%s  version=%s  name=%s" % (ver.get("id"), ver.get("version"), ver.get("name")))
-    print("      所属文件  : id=%s  name=%s" % (fil.get("id"), fil.get("name")))
+    version_id = ver.get("id") or (res.get("file") or {}).get("id") or res.get("id")
+    print("      创建结果: %s" % json.dumps(res, ensure_ascii=False)[:600])
+    print("      新版本 id = %s（文件组 id 仍是 %s）" % (version_id, target_id))
 
     if changelog:
         print("[+] 追加 changelog POST /mods/%s/changelogs (version=%s)" % (mod["uuid"], version))
         cl = _as_list(call("POST", "/mods/%s/changelogs" % urllib.parse.quote(str(mod["uuid"]), safe=""), {"version": version, "changelog": changelog})) or {}
         print("      changelog 已写入: version=%s (%d 字符)" % (cl.get("version", version), len(cl.get("changelog", changelog))))
-    print("完成 ✔  upload_id=%s  version_id=%s" % (upload_id, ver.get("id")))
+    print("完成 ✔  upload_id=%s  version_id=%s" % (upload_id, version_id))
     return 0
 
 
@@ -534,6 +535,19 @@ def cmd_mods(args):
     print("你的账号名下有 %d 个 mod：" % len(mods))
     for m in mods:
         print("  - %s\n      uuid=%s  game_scoped_id=%s  domain=%s  status=%s" % (m["name"], m["uuid"], m["game_scoped_id"], m["domain"], m["status"]))
+    return 0
+
+
+def cmd_rename_file(args):
+    mod = resolve_mod(args.mod, domain=args.domain, verbose=False)
+    files = list_mod_files(mod["uuid"])
+    f = resolve_file_id(mod, files, args.file_id)
+    print("重命名文件组 id=%s：%r -> %r" % (f["id"], f.get("name"), args.name))
+    if not args.yes:
+        print("未加 --yes，只打印计划，没有修改。")
+        return 0
+    payload = call("PUT", "/mod-files/%s" % urllib.parse.quote(str(f["id"]), safe=""), {"name": args.name})
+    print("已重命名：%s" % json.dumps(payload, ensure_ascii=False)[:800])
     return 0
 
 
@@ -610,6 +624,12 @@ def main(argv=None):
     p.add_argument("--no-show-requirements-pop-up", dest="show_requirements_pop_up", action="store_false")
     add_common(p)
 
+    p = sub.add_parser("rename-file", help="改已有文件（文件组）的名字（PUT /mod-files/{id}）")
+    p.add_argument("--mod", required=True, help="mod 的 uuid / 数字 ID / 名字")
+    p.add_argument("--file-id", required=True, help="目标文件：uuid，或文件名字（可写一部分）")
+    p.add_argument("--name", required=True, help="新的文件（文件组）名字（≤255；字母数字 空格 _ ' ( ) . -）")
+    p.add_argument("--yes", action="store_true", help="真正执行修改（不加只打印计划）")
+
     args = ap.parse_args(argv)
     if not args.cmd:
         ap.print_help()
@@ -627,6 +647,8 @@ def main(argv=None):
         return cmd_upload(args)
     if args.cmd == "upload-new":
         return cmd_upload_new(args)
+    if args.cmd == "rename-file":
+        return cmd_rename_file(args)
     ap.print_help()
     return 0
 

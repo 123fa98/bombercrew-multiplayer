@@ -64,6 +64,10 @@ python tools/nexus_upload.py upload-new --mod "Bomber Crew Co-op" `
 `--category main|optional|miscellaneous`、`--archive-existing`（归档旧版本）、`--update-mod-version`（把 mod 页面
 版本号改为 `--version`）、`--changelog-file <文件>` / `--changelog "文本"`、`--wait-seconds`（等待校验超时）。
 
+补充：`upload` 请求里的 `name` 只作用于**新版本自己的名字**，不会改「文件组」的名字；文件组要改名用
+`python tools/nexus_upload.py rename-file --mod "<mod>" --file-id "<文件 uuid|名字>" --name "BomberCrew_multiplayer_Mod V1.5.0" --yes`
+（对应 `PUT /mod-files/{id}`，只允许字母数字 空格 `_ ' ( ) . -`，≤255）。
+
 > 说明：`file_id` / `mod_id` 指 Nexus v3 里的 UUID（`GET /team-mods`、`GET /mods/{id}/files` 可查）。
 > 官方 Action 文档里提到的「Files 页 Advanced 里的数字 ID」是旧式数字 ID；本工具支持用 `--mod` 自动把名字解析成 UUID。
 
@@ -92,3 +96,13 @@ python tools/nexus_upload.py upload-new --mod "Bomber Crew Co-op" `
 | `PUT` 返回 400 `BadDigest` | 上传的字节与声明的 md5 不符（文件在计算后被改过） |
 | `422` | 字段不合规，例如 `description` 超过 255 字符、`primary_mod_manager_download=true` 但分类不是 `main`；响应体会写明具体字段 |
 | 上传会话一直不是 `available` | Nexus 处理慢或文件有问题；稍后重试，或到网页 Manage Files 查看 |
+
+## 6. 本仓库上传记录（Nexus 页面：<https://www.nexusmods.com/bombercrew/mods/8>）
+
+| 时间（UTC） | 动作 | 结果 |
+|---|---|---|
+| 2026-12-31T11:33:28Z | 用 `tools/nexus_upload.py upload` 上传 `dist/BomberCrew_multiplayer_Mod V1.5.0.zip`（697865 字节，MD5 `567fea93f4c265b26569b9fd16db0d9e`，SHA-256 `1F7C26F4…5E56F610`） | `upload_id=d2a51562-8c41-4851-a44b-7462c5e855ba`；`POST /uploads` 201 → 存储 PUT 200（ETag=MD5）→ finalise 200 → `state=available` → `POST /mod-files/8772750/versions` 201：新版本 `id=17373142712332`（页面内 game_scoped_id 12），名称 `BomberCrew_multiplayer_Mod V1.5.0`，version `1.5.0`，分类 main，`is_primary=true`，mod 页面版本号更新为 `1.5.0`；旧版本 1.4.1 已归档（文件组 `versions_count=2, archived_count=1`）；changelog 已写入 1.5.0（英文，来源 `docs/NEXUS-CHANGELOG-v1.5.0-en.txt`） |
+| 2026-12-31T11:35Z | `rename-file`：`PUT /mod-files/8772750 {"name":"BomberCrew_multiplayer_Mod V1.5.0"}` → 204 | 文件组名字由 `…V1.4.1` 改为 `BomberCrew_multiplayer_Mod V1.5.0`（上传接口的 `name` 只改新版本自己的名字，不改文件组） |
+
+未做：mod 简介 / 摘要（仍是 v1.4.1 的英文说明，需用 `PATCH /mods/{id}` 的 `editMod` 或网页编辑）；
+图片仍是最初的 1 张。`security_scan_status` 上传后为 `unverified`（Nexus 异步扫描）。

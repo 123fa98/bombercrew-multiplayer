@@ -1,0 +1,21 @@
+v1.5.0 - Steam robustness, Chinese/English UI, new archive name
+
+STEAM MULTIPLAYER ROBUSTNESS (ideas ported from BomberCrewMP's SteamFlight; transport and sync logic unchanged)
+- Game build check: the host writes the game build id into the Steam lobby (coop_build). Guests compare it when joining and are rejected with a clear message if their game build differs. The plugin version check still happens first.
+- Steam overlay check: inviting friends now checks the overlay first. If the overlay is off, the panel says so and tells you to press Shift+Tab instead of pretending the invite dialog opened. The F8 header shows Steam status: ready / overlay off / not ready.
+- Lobby calls time out: creating or joining a Steam lobby now times out after 20 seconds and cancels the pending call, so the panel can no longer stick on "creating/joining". A failed lobby creation retries after 5 seconds.
+- Lobby keep-alive: the lobby is polled every second. If the host's lobby disappears it is re-created automatically (the TCP / Steam P2P connection keeps running). If the host is no longer in the lobby, guests are told "The host closed the Steam room"; they keep playing while the P2P link is up.
+- +connect_lobby is now read from both the process command line and SteamApps.GetLaunchCommandLine.
+- The bottom status toast used to be drawn outside the visible window on some setups; it now appears right below the F8 card.
+- Export diagnostics (CoopDiag.txt) has a new steam line: ready / user / build / overlay / lobby ids / lobby error.
+
+LANGUAGE (Simplified Chinese / English)
+- New language button in the F8 header: EN / Chinese. One click switches the whole panel, the toasts and the error messages; the choice is saved as [UI] Language in BepInEx/config/workbuddy.bombercrew.coop.cfg.
+- Default is auto: follows the Steam game language (Simplified/Traditional Chinese -> Chinese, other languages -> English), falling back to the Windows display language before Steam is ready.
+- Log lines and CoopDiag.txt field names are unchanged.
+
+FILE NAMING
+- Archives are now named BomberCrew_multiplayer_Mod V<version>.zip (GitHub release assets and dist folders were renamed too).
+
+COMPATIBILITY
+- Network protocol is still v2. v1.5.0 can play with v1.4.1, but all players should update so everyone gets the Steam robustness and language improvements.
