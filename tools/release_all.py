@@ -37,7 +37,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OWNER_REPO = "123fa98/bombercrew-multiplayer"
 API = "https://api.github.com"
 RELEASES_URL = "https://github.com/%s/releases" % OWNER_REPO
-LATEST_VERSION = "1.5.0"
+LATEST_VERSION = "1.6.0"
 
 # 没有源码提交的版本：Release tag 指向的提交（GitHub 会按此创建 tag）。
 #   - v0.8.0 / v0.9.0 / v1.0.2 有对应提交；
@@ -60,6 +60,8 @@ TAG_COMMITS = {
     "1.3.23": "0219f9ece1a13d8d9a99304a6c78883266e4d4f7",
     "1.4.0": "2f5db691cfaef843957cb5ce355d29523fe3d66a",
     "1.4.1": "2a758807bce725e8f654735a58befa9241032858",
+    "1.5.0": "aab429bc618a174552ef708d57530035ec8b5138",
+    "1.6.0": "e5e2ed647485a7b5bc0d05ef1534f9dbd6b68ef6",
 }
 PREHISTORY = ("0.2", "0.3", "0.4", "0.5.1", "0.6.0", "0.7.0")
 
