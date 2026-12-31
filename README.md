@@ -179,8 +179,10 @@ tools/
   NetTest/                传输层+编解码自动化测试（真实 NetIo/NetHost/NetGuest 源码，17 组 84 断言）
   pack.py / release.py    打包到 dist/BomberCrew_multiplayer_Mod V<版本>.zip / 发布当前版本到 GitHub Releases
   release_all.py          批量发布 dist 下全部历史版本到 GitHub Releases（幂等：已一致则跳过）
+  nexus_upload.py         用 Nexus Mods 官方 Upload API v3 上传安装包 / 给已有文件加新版本 / 写 changelog（见 docs/NEXUS-UPLOAD.md）
 docs/
   SYNC-COVERAGE.md        当前动作/通道覆盖表
+  NEXUS-UPLOAD.md         Nexus Mods Upload API（v3）上传说明：认证、流程、工具用法、排错
   SYNC-MODEL.md           同步模型与判定规则
   SMOKE-TEST.md           快速验证清单（两机实测按顺序走一遍；含 F8 计数对照与已知限制）
   VERIFICATION.md         验证快照（当前版本：门禁结果、交付物哈希、未做的实机验证、复核记录）

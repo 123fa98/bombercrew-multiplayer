@@ -25,3 +25,7 @@ __pycache__/
 # ---- 系统 ----
 Thumbs.db
 .DS_Store
+
+# ---- Nexus Mods API Key（绝不入库）----
+.nexus-apikey
+_secrets/
